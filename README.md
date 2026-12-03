@@ -19,6 +19,8 @@
 
 > [!NOTE]
 > Stamon is in active development. You are welcome to try it out and provide feedback! ;-)
+> 
+> The dashboard is being redesigned, so the screenshot below shows the previous look.
 
 ![2024-09-19-180624_1366x665_scrot](https://github.com/user-attachments/assets/13d63921-0316-4182-af01-3c0786769f8d)
 
@@ -101,7 +103,7 @@ Access to the Docker socket is equivalent to root access on the host, so only mo
 
 ## 🏗️ Development
 
-The workspace has a server crate (`crates/server`), libraries for checks (`crates/checks`), alerts (`crates/alerts`) and TLS expiry (`crates/ssl-exp`), and a SvelteKit frontend (`frontend`).
+The workspace has a server crate (`crates/server`), libraries for checks (`crates/checks`), alerts (`crates/alerts`) and TLS expiry (`crates/ssl-exp`), and a SvelteKit frontend (`frontend`, Svelte 5 and Tailwind CSS v4).
 
 To start the frontend:
 ```shell
@@ -146,7 +148,8 @@ Made with [contrib.rocks](https://contrib.rocks).
 - [x] Add more monitoring types (e.g. DNS, TCP, docker)
 - [ ] Add support for custom alert thresholds
 - [ ] Manage users from the dashboard (currently through the API)
-- [ ] Edit the check settings of existing monitors from the dashboard
+- [x] Edit the check settings of existing monitors from the dashboard
+- [ ] Redesign the dashboard (overview, services list, service detail and service form done)
 - [ ] Recurring maintenance windows
 - [ ] TLS for Docker daemons and Redis checks
 
