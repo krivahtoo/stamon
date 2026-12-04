@@ -10,7 +10,7 @@ importers:
     dependencies:
       bits-ui:
         specifier: ^2.20.4
-        version: 2.20.4(@internationalized/date@3.12.4)(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
+        version: 2.23.0(@internationalized/date@3.12.4)(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
       clsx:
         specifier: ^2.1.0
         version: 2.1.1
@@ -146,7 +146,7 @@ importers:
         version: 5.57.3
       svelte-check:
         specifier: ^4.0.0
-        version: 4.7.8(picomatch@4.0.7)(svelte@5.57.3)(typescript@5.9.2)
+        version: 4.7.8(svelte@5.57.3)(typescript@5.9.2)
       svelte-headless-table:
         specifier: ^0.18.2
         version: 0.18.3(svelte@5.57.3)
@@ -921,8 +921,8 @@ packages:
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
 
-  bits-ui@2.20.4:
-    resolution: {integrity: sha512-2J8uDaEigS/Z2yiyRDzciOt9PnmWNFGSg6Rh1xu5fi6rw9GmCZl33RZU0PSbbwGhcxKPp77A33q1n0hVQlbl9A==}
+  bits-ui@2.23.0:
+    resolution: {integrity: sha512-RJ3YNFiJTAEVJacCj6GfeeilediU6cubid8DFQCMiHH7UeyQHxs4WZKrt+YXQ0AG6MwMeOC1jUM9fBH5WXB6fA==}
     engines: {node: '>=20'}
     peerDependencies:
       '@internationalized/date': ^3.8.1
@@ -1754,10 +1754,6 @@ packages:
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
-  picomatch@4.0.7:
-    resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
-    engines: {node: '>=12'}
-
   pkg-types@1.3.1:
     resolution: {integrity: sha512-/Jm5M4RvtBFVkKWRu2BLUTNP8/M2a+UwuAX+ae4770q1qVGtfjG+WTCupoZixokjmHiry8uI+dlY8KXYV5HVVQ==}
 
@@ -2102,8 +2098,8 @@ packages:
     peerDependencies:
       svelte: ^4.0.0
 
-  svelte-toolbelt@0.10.6:
-    resolution: {integrity: sha512-YWuX+RE+CnWYx09yseAe4ZVMM7e7GRFZM6OYWpBKOb++s+SQ8RBIMMe+Bs/CznBMc0QPLjr+vDBxTAkozXsFXQ==}
+  svelte-toolbelt@0.10.7:
+    resolution: {integrity: sha512-gjuUVEEpo38UJCeI1ssE3NxG31tYENczPTcTGTXf4338qAQNdR9I1oAEbQY0KQFmbdUojNIhHuRNix7ThwFNxQ==}
     engines: {node: '>=18', pnpm: '>=8.7.0'}
     peerDependencies:
       svelte: ^5.30.2
@@ -2991,7 +2987,7 @@ snapshots:
 
   balanced-match@1.0.2: {}
 
-  bits-ui@2.20.4(@internationalized/date@3.12.4)(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3):
+  bits-ui@2.23.0(@internationalized/date@3.12.4)(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3):
     dependencies:
       '@floating-ui/core': 1.8.0
       '@floating-ui/dom': 1.8.0
@@ -2999,7 +2995,7 @@ snapshots:
       esm-env: 1.2.2
       runed: 0.35.1(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
       svelte: 5.57.3
-      svelte-toolbelt: 0.10.6(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
+      svelte-toolbelt: 0.10.7(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
       tabbable: 6.5.1
     transitivePeerDependencies:
       - '@sveltejs/kit'
@@ -3431,9 +3427,7 @@ snapshots:
     dependencies:
       reusify: 1.0.4
 
-  fdir@6.5.0(picomatch@4.0.7):
-    optionalDependencies:
-      picomatch: 4.0.7
+  fdir@6.5.0: {}
 
   file-entry-cache@6.0.1:
     dependencies:
@@ -3809,9 +3803,6 @@ snapshots:
 
   picocolors@1.1.1: {}
 
-  picomatch@4.0.7:
-    optional: true
-
   pkg-types@1.3.1:
     dependencies:
       confbox: 0.1.8
@@ -4040,12 +4031,12 @@ snapshots:
     dependencies:
       has-flag: 4.0.0
 
-  svelte-check@4.7.8(picomatch@4.0.7)(svelte@5.57.3)(typescript@5.9.2):
+  svelte-check@4.7.8(svelte@5.57.3)(typescript@5.9.2):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.25
       '@sveltejs/load-config': 0.2.3
       chokidar: 4.0.3
-      fdir: 6.5.0(picomatch@4.0.7)
+      fdir: 6.5.0
       picocolors: 1.1.1
       sade: 1.8.1
       svelte: 5.57.3
@@ -4087,7 +4078,7 @@ snapshots:
     dependencies:
       svelte: 5.57.3
 
-  svelte-toolbelt@0.10.6(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3):
+  svelte-toolbelt@0.10.7(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3):
     dependencies:
       clsx: 2.1.1
       runed: 0.35.1(@sveltejs/kit@2.19.0(@sveltejs/vite-plugin-svelte@4.0.4(supports-color@7.2.0)(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)(vite@5.4.15(lightningcss@1.33.0)))(svelte@5.57.3)
