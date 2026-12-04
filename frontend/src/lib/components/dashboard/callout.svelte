@@ -12,7 +12,8 @@
     pending: CircleAlert,
     maintenance: Info,
     neutral: Info,
-    empty: Info
+    empty: Info,
+    accent: Info
   };
 
   /**
