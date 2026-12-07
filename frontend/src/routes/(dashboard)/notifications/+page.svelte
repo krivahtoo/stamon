@@ -1,52 +1,33 @@
 <script>
   import { onMount } from 'svelte';
   import { toast } from 'svelte-sonner';
+  import Bell from '@lucide/svelte/icons/bell';
+  import Plus from '@lucide/svelte/icons/plus';
 
-  import { Badge } from '$lib/components/ui/badge/index.js';
+  import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
-  import * as Dialog from '$lib/components/ui/dialog/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
-  import * as Table from '$lib/components/ui/table/index.js';
+  import { Callout, EmptyState, PageHeader } from '$lib/components/dashboard/index.js';
   import user from '$lib/store/user.js';
-  import { cfetch, formatDateTime } from '$lib/utils.js';
+  import { cfetch } from '$lib/utils.js';
+  import ChannelCard from './channel-card.svelte';
   import ChannelForm from './channel-form.svelte';
+  import DeliveryHistory from './delivery-history.svelte';
+  import { failing, latestByChannel, targetOf, when } from './notifications.js';
 
   /**
-   * @typedef {Object} ChannelSummary
-   * @property {number} id
-   * @property {string} name
-   * @property {boolean} active
-   * @property {boolean} apply_to_all
-   * @property {string} channel_type
+   * @typedef {import('./notifications.js').ChannelSummary} ChannelSummary
+   * @typedef {import('./notifications.js').Delivery} Delivery
    */
-
-  /**
-   * @typedef {Object} Delivery
-   * @property {number} id
-   * @property {string | null} service_name
-   * @property {string | null} channel_name
-   * @property {string} title
-   * @property {string | null} message
-   * @property {'sent' | 'failed'} status
-   * @property {string | null} error
-   * @property {string} sent_at
-   */
-
-  /** @type {Record<string, string>} */
-  const typeLabels = {
-    webhook: 'Webhook',
-    slack: 'Slack',
-    discord: 'Discord',
-    telegram: 'Telegram',
-    ntfy: 'ntfy',
-    email: 'Email'
-  };
 
   /** @type {ChannelSummary[]} */
   let channels = $state([]);
   /** @type {Delivery[]} */
   let history = $state([]);
+  /**
+   * Where each channel sends alerts, by ID. Only admins can read the configs.
+   * @type {Record<number, string>}
+   */
+  let targets = $state({});
   let loading = $state(true);
 
   let formOpen = $state(false);
@@ -59,9 +40,11 @@
   let deleting = $state(null);
 
   let isAdmin = $derived($user?.role === 'admin');
+  let latest = $derived(latestByChannel(history));
+  let failures = $derived(failing(channels, latest));
 
   /**
-   * Fetch JSON from the API, showing an error toast on failure.
+   * Fetch JSON from the API, throwing the API's message on failure.
    * @param {string} path
    * @param {RequestInit} [options]
    */
@@ -72,6 +55,9 @@
     return data;
   }
 
+  /** @param {unknown} e */
+  const errorText = (e) => (e instanceof Error ? e.message : `${e}`);
+
   async function load() {
     try {
       const [channelData, historyData] = await Promise.all([
@@ -81,10 +67,26 @@
       channels = channelData.channels;
       history = historyData.notifications;
     } catch (e) {
-      toast.error(`Could not load notifications: ${e instanceof Error ? e.message : e}`);
+      toast.error(`Could not load notifications: ${errorText(e)}`);
     } finally {
       loading = false;
     }
+    if (isAdmin) loadTargets();
+  }
+
+  /** Read each channel's config for its target. A failure just leaves it out. */
+  async function loadTargets() {
+    const entries = await Promise.all(
+      channels.map(async (channel) => {
+        try {
+          const { channel: full } = await request(`/channels/${channel.id}`);
+          return [channel.id, targetOf(full.config)];
+        } catch {
+          return [channel.id, ''];
+        }
+      })
+    );
+    targets = Object.fromEntries(entries);
   }
 
   onMount(load);
@@ -100,7 +102,7 @@
       editing = (await request(`/channels/${channel.id}`)).channel;
       formOpen = true;
     } catch (e) {
-      toast.error(`${e instanceof Error ? e.message : e}`);
+      toast.error(errorText(e));
     }
   }
 
@@ -117,7 +119,7 @@
       });
       toast.success(`Channel "${channel.name}" ${active ? 'resumed' : 'paused'}`);
     } catch (e) {
-      toast.error(`${e instanceof Error ? e.message : e}`);
+      toast.error(errorText(e));
     }
     await load();
   }
@@ -127,7 +129,7 @@
     toast.promise(request(`/channels/${channel.id}/test`, { method: 'POST' }).finally(load), {
       loading: `Sending a test alert to "${channel.name}"…`,
       success: 'Test alert sent',
-      error: (e) => `Test failed: ${e instanceof Error ? e.message : e}`
+      error: (e) => `Test failed: ${errorText(e)}`
     });
   }
 
@@ -139,148 +141,90 @@
       await request(`/channels/${channel.id}`, { method: 'DELETE' });
       toast.success(`Channel "${channel.name}" deleted`);
     } catch (e) {
-      toast.error(`${e instanceof Error ? e.message : e}`);
+      toast.error(errorText(e));
     }
     await load();
   }
 </script>
 
-<div class="flex items-center justify-between">
-  <div class="space-y-0.5">
-    <h2 class="text-2xl font-bold tracking-tight">Notification Providers</h2>
-    <p class="text-muted-foreground">
-      Channels that receive an alert when a service goes down or comes back up.
-    </p>
-  </div>
-  {#if isAdmin}
-    <Button onclick={add}>Add channel</Button>
-  {/if}
-</div>
-
-{#if !loading && channels.length === 0}
-  <section
-    class="flex min-h-[200px] flex-1 items-center justify-center rounded-lg border border-dashed shadow-sm"
+<div class="flex flex-col gap-6">
+  <PageHeader
+    label="Infrastructure"
+    title="Notifications"
+    count={loading ? undefined : channels.length}
+    description="Alert channels Stamon uses when a service goes down and when it recovers."
   >
-    <div class="flex flex-col items-center gap-1 p-6 text-center">
-      <h3 class="text-xl font-bold tracking-tight">You have no notification channels</h3>
-      <p class="text-sm text-muted-foreground">
-        {#if isAdmin}
-          Add a channel to start receiving status alerts.
-        {:else}
-          Ask an admin to add a channel to start receiving status alerts.
-        {/if}
-      </p>
+    {#snippet actions()}
       {#if isAdmin}
-        <Button class="mt-4" onclick={add}>Add channel</Button>
+        <Button onclick={add}>
+          <Plus />
+          Add channel
+        </Button>
       {/if}
-    </div>
-  </section>
-{:else}
-  <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-    {#each channels as channel (channel.id)}
-      <Card.Root class={channel.active ? '' : 'opacity-60'}>
-        <Card.Header class="flex flex-row items-start justify-between space-y-0 pb-2">
-          <div class="space-y-1">
-            <Card.Title class="text-base">{channel.name}</Card.Title>
-            <div class="flex flex-wrap gap-1">
-              <Badge variant="secondary"
-                >{typeLabels[channel.channel_type] ?? channel.channel_type}</Badge
-              >
-              {#if channel.apply_to_all}
-                <Badge variant="outline">All services</Badge>
-              {/if}
-              {#if !channel.active}
-                <Badge variant="outline">Paused</Badge>
-              {/if}
-            </div>
-          </div>
-          {#if isAdmin}
-            <Switch
-              checked={channel.active}
-              onCheckedChange={(/** @type {boolean} */ active) => setActive(channel, active)}
-              aria-label={`${channel.active ? 'Pause' : 'Resume'} ${channel.name}`}
-            />
-          {/if}
-        </Card.Header>
-        {#if isAdmin}
-          <Card.Footer class="gap-2">
-            <Button size="sm" variant="outline" onclick={() => test(channel)}>Test</Button>
-            <Button size="sm" variant="outline" onclick={() => edit(channel)}>Edit</Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="ml-auto text-destructive"
-              onclick={() => (deleting = channel)}>Delete</Button
-            >
-          </Card.Footer>
-        {/if}
-      </Card.Root>
-    {/each}
-  </div>
-{/if}
+    {/snippet}
+  </PageHeader>
 
-<Card.Root>
-  <Card.Header>
-    <Card.Title>History</Card.Title>
-    <Card.Description>The latest alerts and whether they were delivered.</Card.Description>
-  </Card.Header>
-  <Card.Content>
-    {#if !loading && history.length === 0}
-      <p class="text-sm text-muted-foreground">No alerts sent yet.</p>
-    {:else}
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Time</Table.Head>
-            <Table.Head>Alert</Table.Head>
-            <Table.Head>Channel</Table.Head>
-            <Table.Head>Delivery</Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each history as delivery (delivery.id)}
-            <Table.Row>
-              <Table.Cell class="whitespace-nowrap text-muted-foreground"
-                >{formatDateTime(delivery.sent_at)}</Table.Cell
-              >
-              <Table.Cell>
-                <div class="font-medium">{delivery.title}</div>
-                {#if delivery.message}
-                  <div class="text-xs text-muted-foreground">{delivery.message}</div>
-                {/if}
-              </Table.Cell>
-              <Table.Cell>{delivery.channel_name ?? 'Deleted channel'}</Table.Cell>
-              <Table.Cell>
-                {#if delivery.status === 'sent'}
-                  <Badge>Sent</Badge>
-                {:else}
-                  <Badge variant="destructive">Failed</Badge>
-                  {#if delivery.error}
-                    <div class="mt-1 max-w-xs text-xs text-muted-foreground">{delivery.error}</div>
-                  {/if}
-                {/if}
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-    {/if}
-  </Card.Content>
-</Card.Root>
+  {#each failures as { channel, delivery } (channel.id)}
+    <Callout tone="down" title="{channel.name} failed to deliver">
+      Failed {when(delivery.sent_at, { lower: true })}{delivery.error
+        ? `: ${delivery.error.replace(/\.$/, '')}`
+        : ''}.
+      {#if isAdmin}Use Test to try it again.{/if}
+    </Callout>
+  {/each}
+
+  {#if !loading && channels.length === 0}
+    <EmptyState
+      icon={Bell}
+      message={isAdmin
+        ? 'No alert channels yet. Add one to hear when a service goes down.'
+        : 'No alert channels yet. Ask an admin to add one.'}
+    >
+      {#if isAdmin}
+        <Button onclick={add}>
+          <Plus />
+          Add channel
+        </Button>
+      {/if}
+    </EmptyState>
+  {:else}
+    <div class="grid gap-4 lg:grid-cols-2">
+      {#each channels as channel (channel.id)}
+        <ChannelCard
+          {channel}
+          latest={latest.get(channel.id)}
+          target={targets[channel.id]}
+          {isAdmin}
+          ontoggle={(active) => setActive(channel, active)}
+          ontest={() => test(channel)}
+          onedit={() => edit(channel)}
+          ondelete={() => (deleting = channel)}
+        />
+      {/each}
+    </div>
+  {/if}
+
+  <DeliveryHistory {history} {loading} />
+</div>
 
 <ChannelForm bind:open={formOpen} channel={editing} onsaved={load} />
 
-<Dialog.Root open={deleting !== null} onOpenChange={(open) => !open && (deleting = null)}>
-  <Dialog.Content class="sm:max-w-[425px]">
-    <Dialog.Header>
-      <Dialog.Title>Delete channel</Dialog.Title>
-      <Dialog.Description>
+<AlertDialog.Root
+  open={deleting !== null}
+  onOpenChange={(/** @type {boolean} */ open) => !open && (deleting = null)}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete channel</AlertDialog.Title>
+      <AlertDialog.Description>
         Delete "{deleting?.name}"? Services stop sending alerts to it. Its history is kept.
-      </Dialog.Description>
-    </Dialog.Header>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (deleting = null)}>Cancel</Button>
-      <Button variant="destructive" onclick={confirmDelete}>Yes, delete</Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={confirmDelete}>
+        Yes, delete
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
