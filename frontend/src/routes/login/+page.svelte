@@ -29,13 +29,17 @@
 
   let form = $state({ username: '', password: '' });
 
-  /** @type {{ username?: string[], password?: string[] }} */
-  let fieldErrors = $state({});
-
   const schema = z.object({
     username: z.string().min(4, { message: 'Username must be at least 4 characters.' }),
     password: z.string().min(6, { message: 'Password must be at least 6 characters.' })
   });
+
+  // Field errors show once they've tried to submit, then update as they type.
+  let submitted = $state(false);
+  /** @type {{ username?: string[], password?: string[] }} */
+  let fieldErrors = $derived(
+    submitted ? (schema.safeParse(form).error?.flatten().fieldErrors ?? {}) : {}
+  );
 
   /** @type {import('./$types').Snapshot<string>} */
   export const snapshot = {
@@ -45,12 +49,8 @@
 
   async function login() {
     error = null;
-    const valid = schema.safeParse(form);
-    if (!valid.success) {
-      fieldErrors = valid.error.flatten().fieldErrors;
-      return;
-    }
-    fieldErrors = {};
+    submitted = true;
+    if (!schema.safeParse(form).success) return;
     loading = true;
     try {
       const res = await cfetch('/login', {
