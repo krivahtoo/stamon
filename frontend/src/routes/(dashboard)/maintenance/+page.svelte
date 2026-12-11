@@ -1,71 +1,62 @@
 <script>
-  import { preventDefault } from 'svelte/legacy';
-
   import { onMount } from 'svelte';
   import { toast } from 'svelte-sonner';
+  import Plus from '@lucide/svelte/icons/plus';
+  import Wrench from '@lucide/svelte/icons/wrench';
 
-  import { Badge } from '$lib/components/ui/badge/index.js';
+  import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
-  import { Checkbox } from '$lib/components/ui/checkbox/index.js';
-  import * as Dialog from '$lib/components/ui/dialog/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Label } from '$lib/components/ui/label/index.js';
-  import { Switch } from '$lib/components/ui/switch/index.js';
-  import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import * as Table from '$lib/components/ui/table/index.js';
+  import { Callout, EmptyState, PageHeader, StatusDot } from '$lib/components/dashboard/index.js';
   import user from '$lib/store/user.js';
-  import { cfetch, formatDateTime } from '$lib/utils.js';
+  import { cfetch, cn } from '$lib/utils.js';
+  import { counts, endsAt, ordered, phase, phaseLabel, phaseTone } from './maintenance.js';
+  import WindowDialog from './window-dialog.svelte';
+  import WindowRow from './window-row.svelte';
 
   /**
-   * @typedef {Object} Window
-   * @property {number} id
-   * @property {string} title
-   * @property {string | null} description
-   * @property {string} starts_at
-   * @property {string} ends_at
-   * @property {boolean} apply_to_all
-   * @property {number[]} service_ids
+   * @typedef {import('./maintenance.js').Window} Window
+   * @typedef {'all' | import('./maintenance.js').Phase} Filter
    */
+
+  /** @type {{ value: Filter, label: string, tone?: import('$lib/components/dashboard/tones.js').Tone }[]} */
+  const chips = [
+    { value: 'all', label: 'All' },
+    { value: 'active', label: phaseLabel.active, tone: phaseTone.active },
+    { value: 'upcoming', label: phaseLabel.upcoming, tone: phaseTone.upcoming },
+    { value: 'past', label: phaseLabel.past, tone: phaseTone.past }
+  ];
+
+  /** @type {Record<Filter, string>} */
+  const emptyChip = {
+    all: '',
+    active: 'No maintenance in progress.',
+    upcoming: 'No upcoming maintenance.',
+    past: 'No past maintenance.'
+  };
 
   /** @type {Window[]} */
   let windows = $state([]);
   /** @type {{ id: number, name: string }[]} */
   let services = $state([]);
   let loading = $state(true);
-  let now = Date.now();
+  let now = $state(Date.now());
+  /** @type {Filter} */
+  let filter = $state('all');
 
-  let formOpen = $state(false);
-  /** @type {Window | null} */
-  let editing = $state(null);
-  let form = $state(emptyForm());
+  /** @type {ReturnType<typeof WindowDialog> | undefined} */
+  let dialog = $state();
   /** @type {Window | null} */
   let deleting = $state(null);
 
   let canEdit = $derived($user?.role === 'admin' || $user?.role === 'editor');
   let serviceNames = $derived(new Map(services.map((s) => [s.id, s.name])));
 
-  /**
-   * A date as the value of a `datetime-local` input, in local time.
-   * @param {Date} date
-   */
-  function toLocalInput(date) {
-    const offset = date.getTimezoneOffset() * 60000;
-    return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-  }
-
-  function emptyForm() {
-    const start = new Date(Date.now() + 3600000);
-    start.setMinutes(0, 0, 0);
-    return {
-      title: '',
-      description: '',
-      starts_at: toLocalInput(start),
-      ends_at: toLocalInput(new Date(start.getTime() + 3600000)),
-      apply_to_all: false,
-      /** @type {number[]} */
-      service_ids: []
-    };
-  }
+  let tally = $derived(counts(windows, now));
+  let sorted = $derived(ordered(windows, now));
+  let active = $derived(sorted.filter((w) => phase(w, now) === 'active'));
+  let shown = $derived(filter === 'all' ? sorted : sorted.filter((w) => phase(w, now) === filter));
 
   /**
    * @param {string} path
@@ -97,67 +88,30 @@
     }
   }
 
-  onMount(load);
-
-  /** @param {Window} window */
-  function phase(window) {
-    if (new Date(window.ends_at).getTime() <= now) return 'past';
-    if (new Date(window.starts_at).getTime() <= now) return 'active';
-    return 'upcoming';
-  }
-
-  let active = $derived(windows.filter((w) => phase(w) === 'active'));
-  let upcoming = $derived(windows.filter((w) => phase(w) === 'upcoming').reverse());
-  let past = $derived(windows.filter((w) => phase(w) === 'past'));
-
-  function add() {
-    editing = null;
-    form = emptyForm();
-    formOpen = true;
-  }
-
-  /** @param {Window} window */
-  function edit(window) {
-    editing = window;
-    form = {
-      title: window.title,
-      description: window.description ?? '',
-      starts_at: toLocalInput(new Date(window.starts_at)),
-      ends_at: toLocalInput(new Date(window.ends_at)),
-      apply_to_all: window.apply_to_all,
-      service_ids: [...window.service_ids]
-    };
-    formOpen = true;
-  }
+  onMount(() => {
+    load();
+    // Keep the phases, time left and progress bars current.
+    const timer = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(timer);
+  });
 
   /**
-   * @param {number} id
-   * @param {boolean} checked
+   * @param {import('./maintenance.js').Body} body
+   * @param {Window | null} editing
    */
-  function toggleService(id, checked) {
-    form.service_ids = checked
-      ? [...form.service_ids, id]
-      : form.service_ids.filter((s) => s !== id);
-  }
-
-  async function save() {
-    const body = {
-      ...form,
-      starts_at: new Date(form.starts_at).toISOString(),
-      ends_at: new Date(form.ends_at).toISOString()
-    };
+  async function save(body, editing) {
     try {
       await request(editing ? `/maintenance/${editing.id}` : '/maintenance', {
         method: editing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       });
-      toast.success(editing ? 'Maintenance updated' : 'Maintenance scheduled');
-      formOpen = false;
-      await load();
     } catch (e) {
       toast.error(`Error: ${errorText(e)}`);
+      throw e;
     }
+    toast.success(editing ? 'Maintenance updated' : 'Maintenance scheduled');
+    await load();
   }
 
   async function confirmDelete() {
@@ -173,152 +127,159 @@
     await load();
   }
 
-  /** @param {Window} window */
-  function coverage(window) {
-    if (window.apply_to_all) return 'All services';
-    return window.service_ids.map((id) => serviceNames.get(id) ?? `#${id}`).join(', ');
+  /**
+   * "mail-relay isn't checked until 15:00. Status pages show it as under maintenance."
+   * @param {Window} window
+   */
+  function calloutText(window) {
+    const until = endsAt(window, now);
+    if (window.apply_to_all) {
+      return `No service is checked until ${until}. Status pages show every service as under maintenance.`;
+    }
+    const names = window.service_ids.map((id) => serviceNames.get(id) ?? `#${id}`);
+    if (names.length === 0) return `It ends at ${until}.`;
+    const many = names.length > 1;
+    return `${names.join(', ')} ${many ? "aren't" : "isn't"} checked until ${until}. Status pages show ${many ? 'them' : 'it'} as under maintenance.`;
   }
-
-  /** @type {{ label: string, items: typeof active, variant: 'default' | 'secondary' | 'outline' }[]} */
-  let groups = $derived([
-    { label: 'In progress', items: active, variant: 'default' },
-    { label: 'Upcoming', items: upcoming, variant: 'secondary' },
-    { label: 'Past', items: past, variant: 'outline' }
-  ]);
 </script>
 
-<div class="flex items-center justify-between">
-  <div class="space-y-0.5">
-    <h2 class="text-2xl font-bold tracking-tight">Maintenance</h2>
-    <p class="text-muted-foreground">
-      Planned downtime. Covered services aren't checked and don't send alerts.
-    </p>
-  </div>
-  {#if canEdit}
-    <Button onclick={add}>Schedule maintenance</Button>
+<div class="flex flex-col gap-6">
+  <PageHeader
+    label="Infrastructure"
+    title="Maintenance"
+    description="Planned downtime isn't checked, doesn't alert and doesn't count against uptime."
+  >
+    {#snippet actions()}
+      {#if canEdit}
+        <Button onclick={() => dialog?.show(null)}>
+          <Plus />
+          Schedule maintenance
+        </Button>
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  {#each active as window (window.id)}
+    <Callout tone="maintenance" icon={Wrench} title="{window.title} is in progress">
+      {calloutText(window)}
+    </Callout>
+  {/each}
+
+  {#if !loading && windows.length === 0}
+    <EmptyState
+      icon={Wrench}
+      message="No maintenance scheduled. Plan downtime so it doesn't alert or count against uptime."
+    >
+      {#if canEdit}
+        <Button onclick={() => dialog?.show(null)}>
+          <Plus />
+          Schedule maintenance
+        </Button>
+      {/if}
+    </EmptyState>
+  {:else}
+    <div class="flex flex-col gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+          {#each chips as chip (chip.value)}
+            <button
+              type="button"
+              aria-pressed={filter === chip.value}
+              onclick={() => (filter = chip.value)}
+              class={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-full border bg-background px-3 text-sm font-medium transition-colors duration-160 ease-in-out hover:bg-surface',
+                filter === chip.value && 'border-primary bg-primary/5 text-primary'
+              )}
+            >
+              {#if chip.tone}
+                <StatusDot tone={chip.tone} size="sm" />
+              {/if}
+              {chip.label}
+              <span class="font-mono text-xs text-muted-foreground tabular-nums">
+                {tally[chip.value]}
+              </span>
+            </button>
+          {/each}
+        </div>
+        <p class="hidden text-sm text-muted-foreground md:block">
+          Times are in your local time zone.
+        </p>
+      </div>
+
+      <Card.Root class="gap-0 py-0">
+        {#if loading}
+          <p class="px-5 py-8 text-center text-sm text-muted-foreground">Loading maintenance…</p>
+        {:else if shown.length === 0}
+          <p class="px-5 py-8 text-center text-sm text-muted-foreground">{emptyChip[filter]}</p>
+        {:else}
+          <!-- Table from md up -->
+          <div class="hidden md:block">
+            <Table.Root>
+              <Table.Header>
+                <Table.Row class="bg-surface hover:bg-surface">
+                  <Table.Head class="w-32">Status</Table.Head>
+                  <Table.Head>Maintenance</Table.Head>
+                  <Table.Head>When</Table.Head>
+                  <Table.Head>Services</Table.Head>
+                  {#if canEdit}
+                    <Table.Head><span class="sr-only">Actions</span></Table.Head>
+                  {/if}
+                </Table.Row>
+              </Table.Header>
+              <Table.Body>
+                {#each shown as window (window.id)}
+                  <WindowRow
+                    variant="row"
+                    {window}
+                    {now}
+                    {serviceNames}
+                    {canEdit}
+                    onedit={() => dialog?.show(window)}
+                    ondelete={() => (deleting = window)}
+                  />
+                {/each}
+              </Table.Body>
+            </Table.Root>
+          </div>
+
+          <!-- Cards below md -->
+          <ul class="divide-y md:hidden">
+            {#each shown as window (window.id)}
+              <WindowRow
+                variant="card"
+                {window}
+                {now}
+                {serviceNames}
+                {canEdit}
+                onedit={() => dialog?.show(window)}
+                ondelete={() => (deleting = window)}
+              />
+            {/each}
+          </ul>
+        {/if}
+      </Card.Root>
+    </div>
   {/if}
 </div>
 
-{#if !loading && windows.length === 0}
-  <section
-    class="flex min-h-[200px] items-center justify-center rounded-lg border border-dashed shadow-sm"
-  >
-    <div class="flex flex-col items-center gap-1 p-6 text-center">
-      <h3 class="text-xl font-bold tracking-tight">No maintenance scheduled</h3>
-      <p class="text-sm text-muted-foreground">
-        Schedule a window before planned work so it doesn't count as downtime.
-      </p>
-    </div>
-  </section>
-{/if}
+<WindowDialog bind:this={dialog} {services} onsave={save} />
 
-{#each groups as group}
-  {#if group.items.length > 0}
-    <section class="space-y-2">
-      <h3 class="text-sm font-medium text-muted-foreground">{group.label}</h3>
-      <div class="grid gap-4 md:grid-cols-2">
-        {#each group.items as window (window.id)}
-          <Card.Root class={group.label === 'Past' ? 'opacity-70' : ''}>
-            <Card.Header class="pb-2">
-              <div class="flex items-start justify-between gap-2">
-                <Card.Title class="text-base">{window.title}</Card.Title>
-                <Badge variant={group.variant}>{group.label}</Badge>
-              </div>
-              <Card.Description>
-                {formatDateTime(window.starts_at)} – {formatDateTime(window.ends_at)}
-              </Card.Description>
-            </Card.Header>
-            <Card.Content class="space-y-1 text-sm">
-              <p><span class="text-muted-foreground">Covers:</span> {coverage(window)}</p>
-              {#if window.description}
-                <p class="text-muted-foreground">{window.description}</p>
-              {/if}
-            </Card.Content>
-            {#if canEdit}
-              <Card.Footer class="gap-2">
-                <Button size="sm" variant="outline" onclick={() => edit(window)}>Edit</Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="ml-auto text-destructive"
-                  onclick={() => (deleting = window)}>Delete</Button
-                >
-              </Card.Footer>
-            {/if}
-          </Card.Root>
-        {/each}
-      </div>
-    </section>
-  {/if}
-{/each}
-
-<Dialog.Root bind:open={formOpen}>
-  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
-    <Dialog.Header>
-      <Dialog.Title>{editing ? 'Edit maintenance' : 'Schedule maintenance'}</Dialog.Title>
-      <Dialog.Description>Times are in your local time zone.</Dialog.Description>
-    </Dialog.Header>
-    <form id="maintenance-form" class="grid gap-4 py-2" onsubmit={preventDefault(save)}>
-      <div class="grid gap-2">
-        <Label for="title">Title</Label>
-        <Input id="title" bind:value={form.title} placeholder="e.g. Database upgrade" required />
-      </div>
-      <div class="grid gap-2">
-        <Label for="description">Description</Label>
-        <Textarea
-          id="description"
-          bind:value={form.description}
-          placeholder="Shown on status pages"
-        />
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div class="grid gap-2">
-          <Label for="starts_at">Starts</Label>
-          <Input id="starts_at" type="datetime-local" bind:value={form.starts_at} required />
-        </div>
-        <div class="grid gap-2">
-          <Label for="ends_at">Ends</Label>
-          <Input id="ends_at" type="datetime-local" bind:value={form.ends_at} required />
-        </div>
-      </div>
-      <div class="flex items-center justify-between gap-4">
-        <Label for="apply_to_all">All services</Label>
-        <Switch id="apply_to_all" bind:checked={form.apply_to_all} />
-      </div>
-      {#if !form.apply_to_all}
-        <div class="grid max-h-48 gap-2 overflow-y-auto">
-          {#each services as service (service.id)}
-            <div class="flex items-center gap-2">
-              <Checkbox
-                id={`service-${service.id}`}
-                checked={form.service_ids.includes(service.id)}
-                onCheckedChange={(/** @type {boolean | 'indeterminate'} */ checked) =>
-                  toggleService(service.id, checked === true)}
-              />
-              <Label for={`service-${service.id}`} class="font-normal">{service.name}</Label>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </form>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (formOpen = false)}>Cancel</Button>
-      <Button type="submit" form="maintenance-form">{editing ? 'Save' : 'Schedule'}</Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root open={deleting !== null} onOpenChange={(open) => !open && (deleting = null)}>
-  <Dialog.Content class="sm:max-w-[425px]">
-    <Dialog.Header>
-      <Dialog.Title>Delete maintenance</Dialog.Title>
-      <Dialog.Description>
+<AlertDialog.Root
+  open={deleting !== null}
+  onOpenChange={(/** @type {boolean} */ open) => !open && (deleting = null)}
+>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete maintenance</AlertDialog.Title>
+      <AlertDialog.Description>
         Delete "{deleting?.title}"? Covered services are checked normally again.
-      </Dialog.Description>
-    </Dialog.Header>
-    <Dialog.Footer>
-      <Button variant="outline" onclick={() => (deleting = null)}>Cancel</Button>
-      <Button variant="destructive" onclick={confirmDelete}>Yes, delete</Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={confirmDelete}>
+        Yes, delete
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

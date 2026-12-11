@@ -1,8 +1,9 @@
 /**
  * Status tones, see the status colours in docs/design/dashboard.md.
- * `neutral` is for paused or inactive things, `empty` for missing checks.
+ * `neutral` is for paused or inactive things, `empty` for missing checks and
+ * `accent` for things still to come, like upcoming maintenance.
  *
- * @typedef {'up' | 'down' | 'pending' | 'maintenance' | 'neutral' | 'empty'} Tone
+ * @typedef {'up' | 'down' | 'pending' | 'maintenance' | 'neutral' | 'empty' | 'accent'} Tone
  */
 
 // Full class names so Tailwind can find them.
@@ -13,7 +14,8 @@ export const toneFill = {
   pending: 'bg-status-pending',
   maintenance: 'bg-status-maintenance',
   neutral: 'bg-muted-foreground',
-  empty: 'bg-raised'
+  empty: 'bg-raised',
+  accent: 'bg-primary'
 };
 
 /** @type {Record<Tone, string>} */
@@ -23,7 +25,8 @@ export const toneTint = {
   pending: 'bg-status-pending-tint',
   maintenance: 'bg-status-maintenance-tint',
   neutral: 'bg-raised',
-  empty: 'bg-raised'
+  empty: 'bg-raised',
+  accent: 'bg-raised'
 };
 
 /** @type {Record<Tone, string>} */
@@ -33,7 +36,8 @@ export const toneText = {
   pending: 'text-status-pending',
   maintenance: 'text-status-maintenance',
   neutral: 'text-muted-foreground',
-  empty: 'text-muted-foreground'
+  empty: 'text-muted-foreground',
+  accent: 'text-primary'
 };
 
 /** @type {Record<Tone, string>} */
@@ -43,5 +47,6 @@ export const toneBorder = {
   pending: 'border-status-pending',
   maintenance: 'border-status-maintenance',
   neutral: 'border-muted-foreground',
-  empty: 'border-border'
+  empty: 'border-border',
+  accent: 'border-primary'
 };
