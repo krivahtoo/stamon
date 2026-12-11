@@ -15,13 +15,14 @@
    * @typedef {Object} Props
    * @property {import('./status-pages.js').StatusPage} page
    * @property {Map<number, import('./status-pages.js').PageService>} services - Every service, by ID.
+   * @property {boolean} servicesLoaded - False until `services` has loaded; until then it's empty.
    * @property {boolean} canEdit
    * @property {() => void} onedit
    * @property {() => void} ondelete
    */
 
   /** @type {Props} */
-  let { page, services, canEdit, onedit, ondelete } = $props();
+  let { page, services, servicesLoaded, canEdit, onedit, ondelete } = $props();
 
   let shown = $derived(
     page.service_ids.flatMap((id) => {
@@ -29,6 +30,8 @@
       return service ? [service] : [];
     })
   );
+  // Before services load, the page's own IDs give the count.
+  let count = $derived(servicesLoaded ? shown.length : page.service_ids.length);
   let summary = $derived(overall(shown));
   // The app always uses a trailing slash.
   let href = $derived(`${publicPath(page.slug)}/`);
@@ -78,10 +81,12 @@
 
     <div class="flex flex-col gap-1">
       <p class="text-xs font-bold tracking-[0.08em] text-muted-foreground uppercase">
-        {shown.length}
-        {shown.length === 1 ? 'service' : 'services'}, in display order
+        {count}
+        {count === 1 ? 'service' : 'services'}, in display order
       </p>
-      {#if shown.length === 0}
+      {#if !servicesLoaded && count > 0}
+        <p class="py-2 text-sm text-muted-foreground">Loading services…</p>
+      {:else if shown.length === 0}
         <p class="py-2 text-sm text-muted-foreground">No services on this page yet.</p>
       {:else}
         <ul class="divide-y">

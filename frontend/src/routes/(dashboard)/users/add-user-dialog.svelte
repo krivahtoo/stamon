@@ -22,25 +22,30 @@
 
   let open = $state(false);
   let saving = $state(false);
+  // Bumped on each open, so a save that outlives its dialog leaves the next one alone.
+  let session = 0;
   let showPassword = $state(false);
   /** @type {Body} */
   let form = $state({ username: '', password: '', role: 'viewer' });
 
   export function show() {
+    session += 1;
+    saving = false;
     form = { username: '', password: '', role: 'viewer' };
     showPassword = false;
     open = true;
   }
 
   async function save() {
+    const current = session;
     saving = true;
     try {
       await onsave({ ...form, username: form.username.trim() });
-      open = false;
+      if (current === session) open = false;
     } catch {
       // The page shows the error, and the dialog stays open to fix it.
     } finally {
-      saving = false;
+      if (current === session) saving = false;
     }
   }
 </script>

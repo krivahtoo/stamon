@@ -7,7 +7,7 @@
   import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { EmptyState, PageHeader } from '$lib/components/dashboard/index.js';
-  import services from '$lib/store/services.js';
+  import services, { servicesLoaded } from '$lib/store/services.js';
   import user from '$lib/store/user.js';
   import { cfetch } from '$lib/utils.js';
   import StatusPageCard from './status-page-card.svelte';
@@ -51,7 +51,23 @@
     }
   }
 
-  onMount(load);
+  /**
+   * Refresh the shared services, which the layout only loads once, so services
+   * added or deleted since then show correctly in the cards and the picker.
+   */
+  async function loadServices() {
+    try {
+      services.set((await request('/services')).services);
+      servicesLoaded.set(true);
+    } catch (e) {
+      toast.error(`Could not load services: ${errorText(e)}`);
+    }
+  }
+
+  onMount(() => {
+    load();
+    loadServices();
+  });
 
   /**
    * @param {Omit<StatusPage, 'id'>} body
@@ -121,6 +137,7 @@
         <StatusPageCard
           {page}
           services={serviceMap}
+          servicesLoaded={$servicesLoaded}
           {canEdit}
           onedit={() => dialog?.show(page)}
           ondelete={() => (deleting = page)}

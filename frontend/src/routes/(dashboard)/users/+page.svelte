@@ -42,9 +42,14 @@
   /** @param {unknown} e */
   const errorText = (e) => (e instanceof Error ? e.message : `${e}`);
 
+  // Bumped on each load, so a slower, older response can't overwrite a newer one.
+  let loadGeneration = 0;
+
   async function load() {
+    const generation = ++loadGeneration;
     try {
-      users = (await request('/users')).users;
+      const data = await request('/users');
+      if (generation === loadGeneration) users = data.users;
     } catch (e) {
       toast.error(`Could not load users: ${errorText(e)}`);
     } finally {
