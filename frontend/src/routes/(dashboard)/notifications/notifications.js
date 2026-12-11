@@ -78,6 +78,22 @@ function chatWebhook(url) {
 }
 
 /**
+ * A generic webhook URL without credentials: the host and the first path
+ * segment, since any later segment may be a token. `hooks.acme.dev/stamon/…`
+ * @param {string} url
+ */
+function genericWebhook(url) {
+  try {
+    // `host` leaves out any `user:password@`, and the query and hash.
+    const { host, pathname } = new URL(url);
+    const [first, ...rest] = pathname.split('/').filter(Boolean);
+    return middle([host, first, rest.length ? '…' : ''].filter(Boolean).join('/'));
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Where a channel sends alerts, safe to show: no tokens, passwords or query
  * strings. Empty when there's nothing to show.
  * @param {Record<string, any>} config
@@ -85,7 +101,7 @@ function chatWebhook(url) {
 export function targetOf(config) {
   switch (config.type) {
     case 'webhook':
-      return middle(String(config.url ?? '').split(/[?#]/)[0]);
+      return genericWebhook(config.url ?? '');
     case 'slack':
     case 'discord':
       return chatWebhook(config.webhook_url ?? '');

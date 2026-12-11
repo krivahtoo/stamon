@@ -23,6 +23,12 @@
   {/if}
 {/snippet}
 
+{#snippet message(/** @type {import('./notifications.js').Delivery} */ delivery)}
+  {#if delivery.message}
+    <p class="max-w-xs text-xs whitespace-normal text-muted-foreground">{delivery.message}</p>
+  {/if}
+{/snippet}
+
 {#snippet status(/** @type {import('./notifications.js').Delivery} */ delivery)}
   {#if delivery.status === 'sent'}
     <StatusPill tone="up">Sent</StatusPill>
@@ -69,7 +75,12 @@
               <Table.Cell class="font-mono text-sm text-muted-foreground">
                 {delivery.service_name ?? '—'}
               </Table.Cell>
-              <Table.Cell>{@render event(delivery)}</Table.Cell>
+              <Table.Cell>
+                <div class="flex flex-col items-start gap-1 py-1">
+                  {@render event(delivery)}
+                  {@render message(delivery)}
+                </div>
+              </Table.Cell>
               <Table.Cell>
                 <div class="flex flex-col gap-1 py-1">
                   {@render status(delivery)}
@@ -101,6 +112,7 @@
               </span>
             {/if}
           </div>
+          {@render message(delivery)}
           {@render error(delivery)}
           <span class="text-xs text-muted-foreground tabular-nums">
             {when(delivery.sent_at, { seconds: true })}

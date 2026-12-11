@@ -28,6 +28,8 @@
    * @type {Record<number, string>}
    */
   let targets = $state({});
+  // Bumped on each targets refresh, so a slower, older one can't overwrite a newer one.
+  let targetGeneration = 0;
   let loading = $state(true);
 
   let formOpen = $state(false);
@@ -76,6 +78,7 @@
 
   /** Read each channel's config for its target. A failure just leaves it out. */
   async function loadTargets() {
+    const generation = ++targetGeneration;
     const entries = await Promise.all(
       channels.map(async (channel) => {
         try {
@@ -86,7 +89,7 @@
         }
       })
     );
-    targets = Object.fromEntries(entries);
+    if (generation === targetGeneration) targets = Object.fromEntries(entries);
   }
 
   onMount(load);

@@ -191,6 +191,7 @@
         >
           <Input
             id="url"
+            aria-describedby="url-hint"
             type="url"
             class="font-mono"
             bind:value={form.url}
@@ -201,6 +202,7 @@
         <FormField label="Headers" id="headers" optional hint="One per line.">
           <Textarea
             id="headers"
+            aria-describedby="headers-hint"
             bind:value={form.headers}
             placeholder="Authorization: Bearer <token>"
             class="font-mono"
@@ -265,6 +267,7 @@
         >
           <Input
             id="access_token"
+            aria-describedby="access_token-hint"
             type="password"
             class="font-mono"
             bind:value={form.access_token}
@@ -327,7 +330,13 @@
           />
         </FormField>
         <FormField label="To" id="to" hint="One address per line.">
-          <Textarea id="to" bind:value={form.to} class="font-mono" required />
+          <Textarea
+            id="to"
+            aria-describedby="to-hint"
+            bind:value={form.to}
+            class="font-mono"
+            required
+          />
         </FormField>
       {/if}
 

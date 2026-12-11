@@ -63,8 +63,15 @@ describe('targetOf', () => {
 
   it('drops the query string from webhooks', () => {
     expect(targetOf({ type: 'webhook', url: 'https://hooks.acme.dev/stamon?key=secret' })).toBe(
-      'https://hooks.acme.dev/stamon'
+      'hooks.acme.dev/stamon'
     );
+  });
+
+  it('hides credentials and later path segments in webhooks', () => {
+    expect(targetOf({ type: 'webhook', url: 'https://u:p@hooks.acme.dev/stamon/abc123' })).toBe(
+      'hooks.acme.dev/stamon/…'
+    );
+    expect(targetOf({ type: 'webhook', url: 'not a url' })).toBe('');
   });
 
   it('shows the topic, chat or recipients', () => {
