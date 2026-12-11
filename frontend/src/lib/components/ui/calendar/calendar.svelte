@@ -21,7 +21,7 @@
 		value = $bindable(),
 		placeholder = $bindable(),
 		class: className,
-		weekdayFormat = "short",
+		weekdayFormat = "narrow",
 		buttonVariant = "ghost",
 		captionLayout = "label",
 		locale = "en-US",
@@ -86,7 +86,7 @@ get along, so we shut typescript up by casting `value` to `never`.
 							<CalendarGridRow class="select-none">
 								{#each weekdays as weekday, i (i)}
 									<CalendarHeadCell>
-										{weekday.slice(0, 2)}
+										{weekday}
 									</CalendarHeadCell>
 								{/each}
 							</CalendarGridRow>

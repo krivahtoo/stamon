@@ -27,6 +27,8 @@
 
   let open = $state(false);
   let saving = $state(false);
+  // Bumped on each open, so a save that outlives its dialog leaves the next one alone.
+  let session = 0;
   /** @type {Window | null} */
   let editing = $state(null);
   let form = $state(emptyForm());
@@ -52,6 +54,8 @@
    * @param {Window | null} window
    */
   export function show(window) {
+    session += 1;
+    saving = false;
     editing = window;
     form = window
       ? {
@@ -78,6 +82,7 @@
 
   async function save() {
     if (invalidTimes) return;
+    const current = session;
     saving = true;
     try {
       await onsave(
@@ -88,11 +93,11 @@
         },
         editing
       );
-      open = false;
+      if (current === session) open = false;
     } catch {
       // The page shows the error, and the dialog stays open to fix it.
     } finally {
-      saving = false;
+      if (current === session) saving = false;
     }
   }
 </script>

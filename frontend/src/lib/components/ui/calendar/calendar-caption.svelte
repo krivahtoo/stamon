@@ -33,16 +33,23 @@
 		{monthFormat}
 		value={month.month}
 		onchange={(e) => {
-			if (!placeholder) return;
 			const v = Number.parseInt(e.currentTarget.value);
-			const newPlaceholder = placeholder.set({ month: v });
-			placeholder = newPlaceholder.subtract({ months: monthIndex });
+			// The placeholder is the first visible month, so offset back from this one.
+			placeholder = month.set({ month: v }).subtract({ months: monthIndex });
 		}}
 	/>
 {/snippet}
 
 {#snippet YearSelect()}
-	<CalendarYearSelect {years} {yearFormat} value={month.year} />
+	<CalendarYearSelect
+		{years}
+		{yearFormat}
+		value={month.year}
+		onchange={(e) => {
+			const v = Number.parseInt(e.currentTarget.value);
+			placeholder = month.set({ year: v }).subtract({ months: monthIndex });
+		}}
+	/>
 {/snippet}
 
 {#if captionLayout === "dropdown"}
@@ -50,13 +57,9 @@
 	{@render YearSelect()}
 {:else if captionLayout === "dropdown-months"}
 	{@render MonthSelect()}
-	{#if placeholder}
-		{formatYear(placeholder)}
-	{/if}
+	{formatYear(month)}
 {:else if captionLayout === "dropdown-years"}
-	{#if placeholder}
-		{formatMonth(placeholder)}
-	{/if}
+	{formatMonth(month)}
 	{@render YearSelect()}
 {:else}
 	{formatMonth(month)} {formatYear(month)}

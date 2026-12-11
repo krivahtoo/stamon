@@ -46,8 +46,11 @@
 
   /** @param {string} time - "HH:mm" */
   function setTime(time) {
-    const [hours, minutes] = time.split(':').map(Number);
-    if (Number.isNaN(hours) || Number.isNaN(minutes)) return;
+    // Clearing the field gives "", which must not turn into an Invalid Date.
+    const match = /^(\d{1,2}):(\d{2})/.exec(time);
+    if (!match) return;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
     value = new Date(value.getFullYear(), value.getMonth(), value.getDate(), hours, minutes);
   }
 </script>
