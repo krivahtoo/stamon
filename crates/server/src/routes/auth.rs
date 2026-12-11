@@ -13,7 +13,7 @@ use tracing::{debug, error};
 
 use super::demo_forbidden;
 use crate::{
-    AppState,
+    AppState, VERSION,
     auth::{Claims, TOKEN_MINUTES, verify_password},
     config::env_config,
     extractors::json::Json,
@@ -175,13 +175,14 @@ async fn check(State(state): State<AppState>) -> Response {
         debug!("No user registered");
         return (
             StatusCode::NOT_FOUND,
-            Json(json!({"error": "No user registered"})),
+            Json(json!({"error": "No user registered", "version": VERSION})),
         )
             .into_response();
     }
     let demo = env_config().demo;
     Json(json!({
         "message": "Already setup",
+        "version": VERSION,
         "demo": demo,
         // The shared demo account, so the login page can fill it in.
         "demo_login": demo.then(|| json!({ "username": demo::USERNAME, "password": demo::PASSWORD })),
