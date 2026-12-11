@@ -1,121 +1,108 @@
 <script>
   import { preventDefault } from 'svelte/legacy';
 
-  import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Label } from '$lib/components/ui/label/index.js';
-  import { Checkbox } from '$lib/components/ui/checkbox/index.js';
-  import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import FlaskConical from '@lucide/svelte/icons/flask-conical';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import * as Alert from '$lib/components/ui/alert/index.js';
-  import user from '$lib/store/user.js';
-  import demo from '$lib/store/demo.js';
   import { goto } from '$app/navigation';
-  import { cfetch } from '$lib/utils.js';
   import { onMount } from 'svelte';
   import { z } from 'zod';
-  import { toast } from 'svelte-sonner';
+  import FlaskConical from '@lucide/svelte/icons/flask-conical';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 
-  /** @type {string[]} */
-  let errors = $state([]);
+  import AuthShell from '$lib/components/auth/auth-shell.svelte';
+  import PasswordInput from '$lib/components/auth/password-input.svelte';
+  import { Callout } from '$lib/components/dashboard/index.js';
+  import FormField from '$lib/components/service-form/form-field.svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import { Input } from '$lib/components/ui/input/index.js';
+  import demo from '$lib/store/demo.js';
+  import user from '$lib/store/user.js';
+  import { cfetch } from '$lib/utils.js';
 
+  const WRONG = 'The username or password is wrong. Check them and try again.';
+
+  /** @type {string | null} */
+  let error = $state(null);
   /** @type {{ username: string, password: string } | null} */
   let demoLogin = $state(null);
+  /** @type {string | null} */
+  let version = $state(null);
+  let loading = $state(false);
 
-  let is_loading = $state(false);
+  let form = $state({ username: '', password: '' });
 
-  let show_pass = $state(false);
-  let type = $derived(show_pass ? 'text' : 'password');
+  /** @type {{ username?: string[], password?: string[] }} */
+  let fieldErrors = $state({});
 
-  let newUser = $state({
-    username: '',
-    password: ''
-  });
-
-  /** @type {{ username: string[], password: string[] }} */
-  let fieldErrors = $state({
-    username: [],
-    password: []
-  });
-
-  const baseSchema = z.object({
-    username: z.string().min(4, { message: 'Username must contain at least 4 character(s)' }),
-    password: z.string().min(6, { message: 'Password must contain at least 6 character(s)' })
+  const schema = z.object({
+    username: z.string().min(4, { message: 'Username must be at least 4 characters.' }),
+    password: z.string().min(6, { message: 'Password must be at least 6 characters.' })
   });
 
   /** @type {import('./$types').Snapshot<string>} */
   export const snapshot = {
-    capture: () => newUser.username,
-    restore: (value) => (newUser.username = value)
+    capture: () => form.username,
+    restore: (value) => (form.username = value)
   };
 
   async function login() {
-    is_loading = true;
-    errors = [];
-    let valid_res = baseSchema.safeParse(newUser);
-    if (!valid_res.success) {
-      // handle error then return
-      // console.log(valid_res.error.flatten());
-      fieldErrors = { ...{ username: [], password: [] }, ...valid_res.error.flatten().fieldErrors };
-      is_loading = false;
-    } else {
-      try {
-        let res = await cfetch('/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newUser),
-          credentials: 'same-origin'
-        });
-        // console.log(res);
-        if (res.ok) {
-          let ures = await cfetch('/user', { credentials: 'same-origin' });
-          if (ures.ok) {
-            let data = await ures.json();
-            user.set(data.user);
-            goto('/');
-          } else {
-            let data = await ures.json();
-            errors = [data.error];
-          }
-        } else {
-          let data = await res.json();
-          errors = [data.error];
-        }
-      } catch (e) {
-        // console.log(e);
-        toast.error('Network error', {
-          description:
-            'Failed to connect to server. Please check your internet connection and try again.'
-        });
-        errors = [`${e}`];
-      } finally {
-        newUser.password = demoLogin?.password ?? '';
-        is_loading = false;
+    error = null;
+    const valid = schema.safeParse(form);
+    if (!valid.success) {
+      fieldErrors = valid.error.flatten().fieldErrors;
+      return;
+    }
+    fieldErrors = {};
+    loading = true;
+    try {
+      const res = await cfetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+        credentials: 'same-origin'
+      });
+      // An unknown username redirects to the register page.
+      if (res.redirected || res.status === 400) {
+        error = WRONG;
+        return;
       }
+      if (!res.ok) {
+        error = (await res.json().catch(() => null))?.error ?? res.statusText;
+        return;
+      }
+      const ures = await cfetch('/user', { credentials: 'same-origin' });
+      const data = await ures.json().catch(() => null);
+      if (!ures.ok) {
+        error = data?.error ?? ures.statusText;
+        return;
+      }
+      user.set(data.user);
+      goto('/');
+    } catch {
+      error = "Can't reach the server. Check your connection and try again.";
+    } finally {
+      form.password = demoLogin?.password ?? '';
+      loading = false;
     }
   }
 
   onMount(async () => {
     try {
-      let res = await cfetch('/user', { credentials: 'same-origin' });
+      const res = await cfetch('/user', { credentials: 'same-origin' });
       if (res.ok) {
-        let data = await res.json();
-        user.set(data.user);
+        user.set((await res.json()).user);
         goto('/');
-      } else {
-        user.set(null);
-        let res = await cfetch('/check');
-        if (res.status === 404) {
-          goto('/register');
-        } else if (res.ok) {
-          let data = await res.json();
-          demo.set(!!data.demo);
-          if (data.demo_login) {
-            demoLogin = data.demo_login;
-            newUser = { ...data.demo_login };
-          }
+        return;
+      }
+      user.set(null);
+      const check = await cfetch('/check');
+      const data = await check.json().catch(() => null);
+      version = data?.version ?? null;
+      if (check.status === 404) {
+        goto('/register');
+      } else if (check.ok) {
+        demo.set(!!data.demo);
+        if (data.demo_login) {
+          demoLogin = data.demo_login;
+          form = { ...data.demo_login };
         }
       }
     } catch {
@@ -125,87 +112,65 @@
 </script>
 
 <svelte:head>
-  <title>Login</title>
-  <meta name="description" content="stamon login page" />
+  <title>Sign in · Stamon</title>
+  <meta name="description" content="Sign in to Stamon" />
 </svelte:head>
 
-<Card.Root class="mx-auto my-auto max-w-sm dark:border-primary/50">
-  <Card.Header>
-    <Card.Title class="text-2xl">Login</Card.Title>
-    <Card.Description>Enter your username below to login to your account</Card.Description>
-  </Card.Header>
-  <Card.Content>
-    <form onsubmit={preventDefault(login)}>
-      <div class="grid gap-4">
-        {#if demoLogin}
-          <Alert.Root>
-            <FlaskConical class="h-4 w-4" />
-            <Alert.Title>Public demo</Alert.Title>
-            <Alert.Description>
-              Sign in as <code>{demoLogin.username}</code> / <code>{demoLogin.password}</code>.
-              Anyone can change the data, which resets every hour. Alerts aren't sent.
-            </Alert.Description>
-          </Alert.Root>
-        {/if}
-        {#if errors.length > 0}
-          <Alert.Root variant="destructive">
-            <CircleAlert class="h-4 w-4" />
-            <Alert.Title>Error</Alert.Title>
-            {#each errors as err, idx (idx)}
-              <Alert.Description>{err}</Alert.Description>
-            {/each}
-          </Alert.Root>
-        {/if}
-        <div class="grid gap-2">
-          <Label for="username">Username</Label>
-          <Input
-            id="username"
-            bind:value={newUser.username}
-            type="text"
-            placeholder="Enter username..."
-            onchange={() => (fieldErrors.username = [])}
-            required
-          />
-          {#each fieldErrors.username as er}
-            <p class="text-xs text-destructive">{er}</p>
-          {/each}
-        </div>
-        <div class="grid gap-2">
-          <Label for="password">Password</Label>
-          <Input
-            id="password"
-            bind:value={newUser.password}
-            {type}
-            placeholder="Enter password..."
-            onchange={() => (fieldErrors.password = [])}
-            required
-          />
-          {#each fieldErrors.password as er}
-            <p class="text-xs text-destructive">{er}</p>
-          {/each}
-          <div class="flex items-center space-x-2">
-            <Checkbox id="show-pass" bind:checked={show_pass} aria-labelledby="show-pass-label" />
-            <Label
-              id="show-pass-label"
-              for="show-pass"
-              class="cursor-pointer text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-            >
-              Show password
-            </Label>
-          </div>
-        </div>
-        <Button
-          type="submit"
-          disabled={!newUser.username || !newUser.password || is_loading}
-          class="w-full"
-        >
-          {#if is_loading}
-            <LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
-          {:else}
-            Login
-          {/if}
-        </Button>
-      </div>
-    </form>
-  </Card.Content>
-</Card.Root>
+<AuthShell
+  title="Sign in"
+  description="Enter your username and password to open the dashboard."
+  {version}
+>
+  <form class="flex flex-col gap-4" onsubmit={preventDefault(login)} novalidate>
+    {#if error}
+      <Callout tone="down" title="Couldn't sign in">{error}</Callout>
+    {:else if demoLogin}
+      <Callout tone="maintenance" title="Public demo" icon={FlaskConical}>
+        We've filled in the shared demo account. Anyone can change the data, which resets every
+        hour. Alerts aren't sent.
+      </Callout>
+    {/if}
+
+    <FormField label="Username" id="username">
+      <Input
+        id="username"
+        bind:value={form.username}
+        autocomplete="username"
+        placeholder="Enter your username"
+        aria-invalid={!!fieldErrors.username}
+        aria-describedby={fieldErrors.username ? 'username-error' : undefined}
+        required
+      />
+      {#if fieldErrors.username}
+        <p id="username-error" class="text-xs text-destructive">{fieldErrors.username[0]}</p>
+      {/if}
+    </FormField>
+
+    <FormField label="Password" id="password">
+      <PasswordInput
+        id="password"
+        bind:value={form.password}
+        placeholder="Enter your password"
+        invalid={!!fieldErrors.password}
+        describedby={fieldErrors.password ? 'password-error' : undefined}
+        required
+      />
+      {#if fieldErrors.password}
+        <p id="password-error" class="text-xs text-destructive">{fieldErrors.password[0]}</p>
+      {/if}
+    </FormField>
+
+    <Button
+      type="submit"
+      class="mt-1 w-full"
+      disabled={!form.username || !form.password || loading}
+    >
+      {#if loading}
+        <LoaderCircle class="animate-spin" />
+        Signing in…
+      {:else}
+        Sign in
+      {/if}
+    </Button>
+  </form>
+</AuthShell>
