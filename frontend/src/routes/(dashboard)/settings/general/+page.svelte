@@ -4,11 +4,14 @@
   import { onMount } from 'svelte';
   import { toast } from 'svelte-sonner';
 
-  import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
-  import { Label } from '$lib/components/ui/label/index.js';
+  import FormField from '$lib/components/service-form/form-field.svelte';
+  import FormFooter from '$lib/components/service-form/form-footer.svelte';
+  import FormSection from '$lib/components/service-form/form-section.svelte';
+  import SecondsInput from '$lib/components/service-form/seconds-input.svelte';
   import demo from '$lib/store/demo.js';
   import user from '$lib/store/user.js';
+  import { cn } from '$lib/utils.js';
   import DemoCallout from '../demo-callout.svelte';
   import { errorMessage, request, send } from '../request.js';
 
@@ -38,7 +41,20 @@
   let saving = $state(false);
 
   let readOnly = $derived($demo || $user?.role !== 'admin');
+  let instanceRows = $derived(instance ? rowsOf(instance) : []);
   let changed = $derived(!!form && !!saved && JSON.stringify(form) !== JSON.stringify(saved));
+
+  /** @param {Instance} instance */
+  function rowsOf(instance) {
+    return [
+      { label: 'Version', value: instance.version },
+      { label: 'Demo mode', value: instance.demo ? 'On' : 'Off' },
+      { label: 'Sign-in lasts', value: `${instance.token_minutes.toLocaleString()} minutes` },
+      ...(instance.data_path
+        ? [{ label: 'Data directory', value: instance.data_path, mono: true }]
+        : [])
+    ];
+  }
 
   async function load() {
     try {
@@ -80,123 +96,118 @@
   <title>General settings · Stamon</title>
 </svelte:head>
 
-<DemoCallout />
+<div class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
+  <DemoCallout />
 
-{#if form}
-  <form onsubmit={preventDefault(save)}>
-    <section class="space-y-4 border-b pb-8">
-      <div>
-        <h3 class="text-lg font-semibold">1. Data retention</h3>
-        <p class="text-sm text-muted-foreground">
-          Check logs and alert history older than this are deleted every hour. Use 0 to keep them
-          forever.
-        </p>
-      </div>
-      <div class="grid gap-2 sm:max-w-xs">
-        <Label for="retention">Keep history for (days)</Label>
-        <Input
-          id="retention"
-          type="number"
-          min="0"
-          bind:value={form.log_retention_days}
-          disabled={readOnly}
-          required
-        />
-      </div>
-    </section>
-
-    <section class="space-y-4 border-b py-8">
-      <div>
-        <h3 class="text-lg font-semibold">2. New service defaults</h3>
-        <p class="text-sm text-muted-foreground">
-          The values a new service starts with. Existing services keep their own.
-        </p>
-      </div>
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="grid gap-2">
-          <Label for="interval">Check interval (seconds)</Label>
-          <Input
-            id="interval"
-            type="number"
-            min={$demo ? 60 : 1}
-            bind:value={form.default_interval}
-            disabled={readOnly}
-            required
-          />
-        </div>
-        <div class="grid gap-2">
-          <Label for="timeout">Timeout (seconds)</Label>
-          <Input
-            id="timeout"
-            type="number"
-            min="1"
-            bind:value={form.default_timeout}
-            disabled={readOnly}
-            required
-          />
-        </div>
-        <div class="grid gap-2">
-          <Label for="retry">Retries before alerting</Label>
-          <Input
-            id="retry"
-            type="number"
-            min="0"
-            bind:value={form.default_retry}
-            disabled={readOnly}
-            required
-          />
-        </div>
-        <div class="grid gap-2">
-          <Label for="retry-interval">Retry interval (seconds)</Label>
-          <Input
-            id="retry-interval"
-            type="number"
-            min="0"
-            bind:value={form.default_retry_interval}
-            disabled={readOnly}
-            required
-          />
-        </div>
-      </div>
-    </section>
-
-    {#if instance}
-      <section class="space-y-4 py-8">
-        <div>
-          <h3 class="text-lg font-semibold">3. Instance</h3>
-          <p class="text-sm text-muted-foreground">
-            Set with environment variables when Stamon starts.
-          </p>
-        </div>
-        <dl class="grid grid-cols-[10rem_1fr] gap-y-2 text-sm">
-          <dt class="text-muted-foreground">Version</dt>
-          <dd class="font-medium">{instance.version}</dd>
-          <dt class="text-muted-foreground">Demo mode</dt>
-          <dd class="font-medium">{instance.demo ? 'On' : 'Off'}</dd>
-          <dt class="text-muted-foreground">Sign-in lasts</dt>
-          <dd class="font-medium">{instance.token_minutes} minutes</dd>
-          {#if instance.data_path}
-            <dt class="text-muted-foreground">Data directory</dt>
-            <dd class="font-mono text-xs leading-5 break-all">{instance.data_path}</dd>
-          {/if}
-        </dl>
-      </section>
-    {/if}
-
-    {#if !readOnly}
-      <div
-        class="sticky bottom-0 flex justify-end gap-2 border-t bg-background/95 py-3 backdrop-blur"
+  {#if form}
+    <form id="settings-form" class="flex flex-col gap-6" onsubmit={preventDefault(save)}>
+      <FormSection
+        number={1}
+        title="Data retention"
+        description="How long Stamon keeps check history."
       >
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!changed || saving}
-          onclick={() => saved && (form = { ...saved })}
+        <FormField
+          label="Keep history for (days)"
+          id="retention"
+          hint="Older check results and alerts are removed every hour. Uptime stats use what's kept. Use 0 to keep them forever."
         >
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!changed || saving}>Save</Button>
-      </div>
-    {/if}
-  </form>
+          <div class="relative">
+            <Input
+              id="retention"
+              type="number"
+              min="0"
+              class="pr-14"
+              bind:value={form.log_retention_days}
+              disabled={readOnly}
+              required
+            />
+            <span
+              class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground"
+            >
+              days
+            </span>
+          </div>
+        </FormField>
+      </FormSection>
+
+      <FormSection
+        number={2}
+        title="New service defaults"
+        description="Starting values for the New service form. Existing services keep their own."
+      >
+        <div class="grid gap-4 sm:grid-cols-2">
+          <FormField label="Check interval (seconds)" id="interval">
+            <SecondsInput
+              id="interval"
+              min={$demo ? '60' : '1'}
+              bind:value={form.default_interval}
+              disabled={readOnly}
+              required
+            />
+          </FormField>
+          <FormField label="Timeout (seconds)" id="timeout">
+            <SecondsInput
+              id="timeout"
+              min="1"
+              bind:value={form.default_timeout}
+              disabled={readOnly}
+              required
+            />
+          </FormField>
+          <FormField label="Retries before alerting" id="retry">
+            <Input
+              id="retry"
+              type="number"
+              min="0"
+              bind:value={form.default_retry}
+              disabled={readOnly}
+              required
+            />
+          </FormField>
+          <FormField label="Retry interval (seconds)" id="retry-interval">
+            <SecondsInput
+              id="retry-interval"
+              min="0"
+              bind:value={form.default_retry_interval}
+              disabled={readOnly}
+              required
+            />
+          </FormField>
+        </div>
+      </FormSection>
+
+      {#if instance}
+        <FormSection
+          number={3}
+          title="Instance"
+          description="Set with environment variables when Stamon starts."
+        >
+          <dl class="grid grid-cols-[minmax(0,10rem)_1fr] text-sm">
+            {#each instanceRows as row (row.label)}
+              <dt class="border-b py-2.5 text-muted-foreground last-of-type:border-0">
+                {row.label}
+              </dt>
+              <dd
+                class={cn(
+                  'border-b py-2.5 font-semibold last-of-type:border-0',
+                  row.mono && 'font-mono text-xs leading-5 font-normal break-all'
+                )}
+              >
+                {row.value}
+              </dd>
+            {/each}
+          </dl>
+        </FormSection>
+      {/if}
+    </form>
+  {/if}
+</div>
+
+{#if form && !readOnly}
+  <FormFooter
+    form="settings-form"
+    submitLabel="Save"
+    disabled={!changed || saving}
+    oncancel={() => saved && (form = { ...saved })}
+  />
 {/if}
