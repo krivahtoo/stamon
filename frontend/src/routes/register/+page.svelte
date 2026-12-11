@@ -1,205 +1,164 @@
 <script>
   import { preventDefault } from 'svelte/legacy';
 
-  import { z } from 'zod';
-
-  import { Button } from '$lib/components/ui/button/index.js';
-  import * as Card from '$lib/components/ui/card/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
-  import { Label } from '$lib/components/ui/label/index.js';
-  import { Checkbox } from '$lib/components/ui/checkbox/index.js';
-  import * as Alert from '$lib/components/ui/alert/index.js';
-  import * as HoverCard from '$lib/components/ui/hover-card';
-  import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import CircleHelp from '@lucide/svelte/icons/circle-help';
-  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
-  import { cfetch } from '@/utils';
   import { goto } from '$app/navigation';
-  import { toast } from 'svelte-sonner';
+  import { onMount } from 'svelte';
+  import Check from '@lucide/svelte/icons/check';
+  import Circle from '@lucide/svelte/icons/circle';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 
-  /** @type {string[]} */
-  let errors = $state([]);
+  import AuthShell from '$lib/components/auth/auth-shell.svelte';
+  import PasswordInput from '$lib/components/auth/password-input.svelte';
+  import { Callout } from '$lib/components/dashboard/index.js';
+  import FormField from '$lib/components/service-form/form-field.svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import { Input } from '$lib/components/ui/input/index.js';
+  import { cfetch, cn } from '$lib/utils.js';
+  import { MIN_USERNAME_LEN, fieldErrors, requirements } from './register.js';
 
-  let is_loading = $state(false);
-  let show_pass = $state(false);
-  let type = $derived(show_pass ? 'text' : 'password');
+  /** @type {string | null} */
+  let error = $state(null);
+  /** @type {string | null} */
+  let version = $state(null);
+  let loading = $state(false);
+  // Field errors show once they've tried to submit, then update as they type.
+  let submitted = $state(false);
 
-  let newUser = $state({
-    username: '',
-    password: '',
-    confirm: ''
-  });
+  let form = $state({ username: '', password: '', confirm: '' });
 
-  /** @type {{ username: string[], password: string[], confirm: string[] }} */
-  let fieldErrors = $state({
-    username: [],
-    password: [],
-    confirm: []
-  });
-
-  const baseSchema = z
-    .object({
-      username: z.string().min(4, { message: 'Username must contain at least 4 character(s)' }),
-      password: z
-        .string()
-        .min(6, { message: 'Password must contain at least 6 character(s)' })
-        .regex(/[A-Z]/, { message: 'Password must contain at least one uppercase letter' })
-        .regex(/[0-9]/, { message: 'Password must contain at least one number' })
-        .regex(/[^A-Za-z0-9]/, { message: 'Password must contain at least one symbol' }),
-      confirm: z.string()
-    })
-    .refine((o) => o.password === o.confirm, {
-      message: 'Passwords do not match',
-      path: ['confirm']
-    });
+  let rules = $derived(requirements(form.password));
+  let errors = $derived(fieldErrors(form));
 
   async function register() {
-    is_loading = true;
-    let valid_res = baseSchema.safeParse(newUser);
-    // console.log(valid_res);
-    if (!valid_res.success) {
-      console.log(valid_res.error.flatten());
-      // @ts-ignore
-      fieldErrors = {
-        ...{ username: [], password: [], confirm: [] },
-        ...valid_res.error.flatten().fieldErrors
-      };
-      toast.error('Validation Errors', {
-        description: 'Please correct the errors in the form and try again'
+    submitted = true;
+    error = null;
+    if (errors.username || errors.password || errors.confirm) return;
+    loading = true;
+    try {
+      const res = await cfetch('/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+        credentials: 'same-origin'
       });
-      is_loading = false;
-    } else {
-      try {
-        let res = await cfetch('/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newUser),
-          credentials: 'same-origin'
-        });
-        console.log(res);
-        if (res.ok) {
-          goto('/login');
-        } else {
-          let data = await res.json();
-          errors = [data.error];
-        }
-      } catch (e) {
-        // console.log(e);
-        toast.error('Network error', {
-          description:
-            'Failed to connect to server. Please check your internet connection and try again.'
-        });
-        errors = [`${e}`];
-      } finally {
-        newUser.password = '';
-        is_loading = false;
+      if (res.ok) {
+        goto('/login');
+        return;
       }
+      error = (await res.json().catch(() => null))?.error ?? res.statusText;
+    } catch {
+      error = "Can't reach the server. Check your connection and try again.";
+    } finally {
+      form.password = form.confirm = '';
+      submitted = false;
+      loading = false;
     }
   }
+
+  onMount(async () => {
+    try {
+      const res = await cfetch('/check');
+      version = (await res.json().catch(() => null))?.version ?? null;
+    } catch {
+      // The version is optional.
+    }
+  });
 </script>
 
 <svelte:head>
-  <title>Register</title>
-  <meta name="description" content="stamon register page" />
+  <title>Create the admin account · Stamon</title>
+  <meta name="description" content="Set up Stamon" />
 </svelte:head>
 
-<Card.Root class="mx-auto my-auto dark:border-primary/50">
-  <Card.Header>
-    <Card.Title class="text-xl">Sign Up</Card.Title>
-    <Card.Description>Enter your information to create an account</Card.Description>
-  </Card.Header>
-  <Card.Content>
-    <form onsubmit={preventDefault(register)}>
-      <div class="grid gap-4">
-        {#if errors.length > 0}
-          <Alert.Root variant="destructive">
-            <CircleAlert class="h-4 w-4" />
-            <Alert.Title>Error</Alert.Title>
-            {#each errors as err, idx (idx)}
-              <Alert.Description>{err}</Alert.Description>
-            {/each}
-          </Alert.Root>
-        {/if}
-        <div class="grid gap-1">
-          <Label for="username">Username</Label>
-          <Input
-            id="username"
-            class={fieldErrors.username.length > 0 ? 'border-destructive' : ''}
-            bind:value={newUser.username}
-            placeholder="Enter username..."
-            onchange={() => (fieldErrors.username = [])}
-            required
-          />
-          {#each fieldErrors.username as er}
-            <p class="text-xs text-destructive">{er}</p>
-          {/each}
-        </div>
-        <div class="grid gap-1">
-          <div class="flex items-center">
-            <Label for="password">Password</Label>
-            <HoverCard.Root>
-              <HoverCard.Trigger
-                class="ml-auto inline-block text-sm underline-offset-1 hover:underline"
-              >
-                <CircleHelp class="text-secondary-foreground dark:text-secondary" size={20} />
-              </HoverCard.Trigger>
-              <HoverCard.Content class="dark:border-primary/40">
-                A strong password must contain at least one uppercase letter, 1 number, and 1 symbol
-              </HoverCard.Content>
-            </HoverCard.Root>
-          </div>
-          <Input
-            id="password"
-            class={fieldErrors.password.length > 0 ? 'border-destructive' : ''}
-            {type}
-            bind:value={newUser.password}
-            onchange={() => (fieldErrors.password = [])}
-            placeholder="Enter new pass.."
-          />
-          {#each fieldErrors.password as er}
-            <p class="text-xs text-destructive">{er}</p>
-          {/each}
-        </div>
-        <div class="grid gap-1">
-          <Label for="confirm-password">Confirm Password</Label>
-          <Input
-            id="confirm-password"
-            class={fieldErrors.confirm.length > 0 ? 'border-destructive' : ''}
-            {type}
-            bind:value={newUser.confirm}
-            onchange={() => (fieldErrors.confirm = [])}
-            placeholder="Re-type the pass.."
-          />
-          {#each fieldErrors.confirm as er}
-            <p class="text-xs text-destructive">{er}</p>
-          {/each}
-        </div>
-        <div class="flex items-center space-x-2">
-          <Checkbox
-            id="show-password"
-            bind:checked={show_pass}
-            aria-labelledby="show-password-label"
-          />
-          <Label
-            id="show-password-label"
-            for="show-password"
-            class="cursor-pointer text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+<AuthShell
+  eyebrow="First-time setup"
+  title="Create the admin account"
+  description="This is the first account on this Stamon server. It's an admin, so it can add other users later."
+  {version}
+>
+  <form class="flex flex-col gap-4" onsubmit={preventDefault(register)} novalidate>
+    {#if error}
+      <Callout tone="down" title="Couldn't create the account">{error}</Callout>
+    {/if}
+
+    <FormField label="Username" id="username">
+      <Input
+        id="username"
+        bind:value={form.username}
+        autocomplete="username"
+        aria-invalid={submitted && !!errors.username}
+        aria-describedby="username-hint"
+        required
+      />
+      {#if submitted && errors.username}
+        <p id="username-hint" class="text-xs text-destructive">{errors.username}</p>
+      {:else}
+        <p id="username-hint" class="text-xs text-muted-foreground">
+          At least {MIN_USERNAME_LEN} characters. You'll use it to sign in.
+        </p>
+      {/if}
+    </FormField>
+
+    <FormField label="Password" id="password">
+      <PasswordInput
+        id="password"
+        bind:value={form.password}
+        autocomplete="new-password"
+        invalid={submitted && !!errors.password}
+        describedby="password-rules"
+        required
+      />
+      <ul id="password-rules" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        {#each rules as rule (rule.label)}
+          <li
+            class={cn(
+              'flex items-center gap-1.5',
+              rule.met
+                ? 'text-foreground'
+                : submitted
+                  ? 'text-destructive'
+                  : 'text-muted-foreground'
+            )}
           >
-            Show password
-          </Label>
-        </div>
-        <Button
-          type="submit"
-          disabled={!newUser.username || !newUser.password || !newUser.confirm || is_loading}
-          class="w-full"
-        >
-          {#if is_loading}
-            <LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
-          {:else}
-            Create an account
-          {/if}
-        </Button>
-      </div>
-    </form>
-  </Card.Content>
-</Card.Root>
+            {#if rule.met}
+              <Check class="size-3.5 shrink-0 text-status-up" aria-hidden="true" />
+            {:else}
+              <Circle class="size-3.5 shrink-0" aria-hidden="true" />
+            {/if}
+            <span>
+              {rule.label}<span class="sr-only">{rule.met ? ', met' : ', not met'}</span>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    </FormField>
+
+    <FormField label="Confirm password" id="confirm-password">
+      <Input
+        id="confirm-password"
+        type="password"
+        bind:value={form.confirm}
+        autocomplete="new-password"
+        aria-invalid={submitted && !!errors.confirm}
+        aria-describedby={submitted && errors.confirm ? 'confirm-error' : undefined}
+        required
+      />
+      {#if submitted && errors.confirm}
+        <p id="confirm-error" class="text-xs text-destructive">{errors.confirm}</p>
+      {/if}
+    </FormField>
+
+    <Button
+      type="submit"
+      class="mt-1 w-full"
+      disabled={!form.username || !form.password || !form.confirm || loading}
+    >
+      {#if loading}
+        <LoaderCircle class="animate-spin" />
+        Creating account…
+      {:else}
+        Create account
+      {/if}
+    </Button>
+  </form>
+</AuthShell>
