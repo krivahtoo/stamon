@@ -9,7 +9,7 @@
 </script>
 
 <script>
-  import { run, preventDefault } from 'svelte/legacy';
+  import { preventDefault } from 'svelte/legacy';
 
   import { toast } from 'svelte-sonner';
 
@@ -20,6 +20,7 @@
   import * as Select from '$lib/components/ui/select/index.js';
   import { Switch } from '$lib/components/ui/switch/index.js';
   import { Textarea } from '$lib/components/ui/textarea/index.js';
+  import FormField from '$lib/components/service-form/form-field.svelte';
   import { cfetch } from '$lib/utils.js';
 
   /**
@@ -75,7 +76,8 @@
   }
 
   let form = $state(formFrom(channel));
-  run(() => {
+  // Start from the channel, or a blank form, each time the dialog opens.
+  $effect.pre(() => {
     if (open) form = formFrom(channel);
   });
 
@@ -157,164 +159,192 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
+  <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-[560px]">
     <Dialog.Header>
-      <Dialog.Title>{channel ? 'Edit channel' : 'Add channel'}</Dialog.Title>
-      <Dialog.Description
-        >Where Stamon sends alerts when a service goes down or recovers.</Dialog.Description
+      <Dialog.Title class="text-lg font-bold"
+        >{channel ? 'Edit channel' : 'Add channel'}</Dialog.Title
       >
+      <Dialog.Description>Where Stamon sends alerts.</Dialog.Description>
     </Dialog.Header>
-    <form id="channel-form" class="grid gap-4 py-2" onsubmit={preventDefault(save)}>
-      <div class="grid gap-2">
-        <Label for="channel-name">Name</Label>
+    <form id="channel-form" class="flex flex-col gap-5 py-2" onsubmit={preventDefault(save)}>
+      <FormField label="Name" id="channel-name">
         <Input id="channel-name" bind:value={form.name} placeholder="e.g. Ops Slack" required />
-      </div>
-      <div class="grid gap-2">
-        <Label for="channel-type">Type</Label>
+      </FormField>
+      <FormField label="Type" id="channel-type">
         <Select.Root type="single" bind:value={form.type} required>
-          <Select.Trigger class="w-[200px]" id="channel-type">
+          <Select.Trigger class="w-full" id="channel-type">
             {channelTypes.find((o) => o.value === form.type)?.label ?? 'Select a type'}
           </Select.Trigger>
           <Select.Content>
-            {#each channelTypes as type}
+            {#each channelTypes as type (type.value)}
               <Select.Item value={type.value} label={type.label}>{type.label}</Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
-      </div>
+      </FormField>
 
       {#if form.type === 'webhook'}
-        <div class="grid gap-2">
-          <Label for="url">URL</Label>
-          <Input id="url" type="url" bind:value={form.url} placeholder="https://…" required />
-          <p class="text-xs text-muted-foreground">
-            Receives a JSON POST with the service, status, message, title and text.
-          </p>
-        </div>
-        <div class="grid gap-2">
-          <Label for="headers">Headers</Label>
+        <FormField
+          label="URL"
+          id="url"
+          hint="Receives a JSON POST with the service, status, message, title and text."
+        >
+          <Input
+            id="url"
+            aria-describedby="url-hint"
+            type="url"
+            class="font-mono"
+            bind:value={form.url}
+            placeholder="https://…"
+            required
+          />
+        </FormField>
+        <FormField label="Headers" id="headers" optional hint="One per line.">
           <Textarea
             id="headers"
+            aria-describedby="headers-hint"
             bind:value={form.headers}
             placeholder="Authorization: Bearer <token>"
             class="font-mono"
           />
-        </div>
+        </FormField>
       {:else if form.type === 'slack' || form.type === 'discord'}
-        <div class="grid gap-2">
-          <Label for="webhook_url">Webhook URL</Label>
+        <FormField label="Webhook URL" id="webhook_url">
           <Input
             id="webhook_url"
             type="url"
+            class="font-mono"
             bind:value={form.webhook_url}
             placeholder={form.type === 'slack'
               ? 'https://hooks.slack.com/services/…'
               : 'https://discord.com/api/webhooks/…'}
             required
           />
-        </div>
+        </FormField>
       {:else if form.type === 'telegram'}
-        <div class="grid gap-2">
-          <Label for="bot_token">Bot Token</Label>
+        <FormField label="Bot token" id="bot_token">
           <Input
             id="bot_token"
+            class="font-mono"
             bind:value={form.bot_token}
             placeholder="123456:ABC-DEF…"
             required
           />
-        </div>
-        <div class="grid gap-2">
-          <Label for="chat_id">Chat ID</Label>
+        </FormField>
+        <FormField label="Chat ID" id="chat_id">
           <Input
             id="chat_id"
+            class="font-mono"
             bind:value={form.chat_id}
             placeholder="e.g. -1001234567890"
             required
           />
-        </div>
+        </FormField>
       {:else if form.type === 'ntfy'}
-        <div class="grid gap-2">
-          <Label for="server_url">Server</Label>
-          <Input id="server_url" type="url" bind:value={form.server_url} required />
-        </div>
-        <div class="grid gap-2">
-          <Label for="topic">Topic</Label>
-          <Input id="topic" bind:value={form.topic} placeholder="stamon-alerts" required />
-        </div>
-        <div class="grid gap-2">
-          <Label for="access_token">Access Token</Label>
+        <FormField label="Server" id="server_url">
+          <Input
+            id="server_url"
+            type="url"
+            class="font-mono"
+            bind:value={form.server_url}
+            required
+          />
+        </FormField>
+        <FormField label="Topic" id="topic">
+          <Input
+            id="topic"
+            class="font-mono"
+            bind:value={form.topic}
+            placeholder="stamon-alerts"
+            required
+          />
+        </FormField>
+        <FormField
+          label="Access token"
+          id="access_token"
+          optional
+          hint="Only for protected topics."
+        >
           <Input
             id="access_token"
+            aria-describedby="access_token-hint"
             type="password"
+            class="font-mono"
             bind:value={form.access_token}
-            placeholder="Only for protected topics"
           />
-        </div>
+        </FormField>
       {:else if form.type === 'email'}
-        <div class="grid grid-cols-3 gap-2">
-          <div class="col-span-2 grid gap-2">
-            <Label for="smtp_host">SMTP Host</Label>
-            <Input id="smtp_host" bind:value={form.host} placeholder="smtp.example.com" required />
-          </div>
-          <div class="grid gap-2">
-            <Label for="smtp_port">Port</Label>
-            <Input id="smtp_port" type="number" min="1" max="65535" bind:value={form.port} />
-          </div>
+        <div class="grid grid-cols-3 gap-4">
+          <FormField label="SMTP host" id="smtp_host" class="col-span-2">
+            <Input
+              id="smtp_host"
+              class="font-mono"
+              bind:value={form.host}
+              placeholder="smtp.example.com"
+              required
+            />
+          </FormField>
+          <FormField label="Port" id="smtp_port">
+            <Input
+              id="smtp_port"
+              type="number"
+              min="1"
+              max="65535"
+              class="font-mono"
+              bind:value={form.port}
+            />
+          </FormField>
         </div>
-        <div class="grid gap-2">
-          <Label for="security">Security</Label>
+        <FormField label="Security" id="security">
           <Select.Root type="single" bind:value={form.security}>
-            <Select.Trigger class="w-[200px]" id="security">
+            <Select.Trigger class="w-full" id="security">
               {securityOptions.find((o) => o.value === form.security)?.label ?? 'STARTTLS'}
             </Select.Trigger>
             <Select.Content>
-              {#each securityOptions as option}
+              {#each securityOptions as option (option.value)}
                 <Select.Item value={option.value} label={option.label}>{option.label}</Select.Item>
               {/each}
             </Select.Content>
           </Select.Root>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div class="grid gap-2">
-            <Label for="smtp_username">Username</Label>
+        </FormField>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <FormField label="Username" id="smtp_username" optional>
             <Input id="smtp_username" bind:value={form.username} autocomplete="off" />
-          </div>
-          <div class="grid gap-2">
-            <Label for="smtp_password">Password</Label>
+          </FormField>
+          <FormField label="Password" id="smtp_password" optional>
             <Input
               id="smtp_password"
               type="password"
               bind:value={form.password}
               autocomplete="new-password"
             />
-          </div>
+          </FormField>
         </div>
-        <div class="grid gap-2">
-          <Label for="from">From</Label>
+        <FormField label="From" id="from">
           <Input
             id="from"
+            class="font-mono"
             bind:value={form.from}
             placeholder="Stamon <stamon@example.com>"
             required
           />
-        </div>
-        <div class="grid gap-2">
-          <Label for="to">To</Label>
+        </FormField>
+        <FormField label="To" id="to" hint="One address per line.">
           <Textarea
             id="to"
+            aria-describedby="to-hint"
             bind:value={form.to}
-            placeholder="One address per line"
             class="font-mono"
             required
           />
-        </div>
+        </FormField>
       {/if}
 
-      <div class="flex items-center justify-between gap-4">
-        <div>
-          <Label for="apply_to_all">All services</Label>
+      <div class="flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
+        <div class="flex flex-col gap-0.5">
+          <Label for="apply_to_all" class="font-semibold">All services</Label>
           <p class="text-xs text-muted-foreground">
-            Send alerts for every service, not only the ones that pick this channel.
+            Alert for every service, including ones added later.
           </p>
         </div>
         <Switch id="apply_to_all" bind:checked={form.apply_to_all} />
@@ -322,7 +352,7 @@
     </form>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-      <Button type="submit" form="channel-form">{channel ? 'Save' : 'Add channel'}</Button>
+      <Button type="submit" form="channel-form">{channel ? 'Save changes' : 'Save channel'}</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

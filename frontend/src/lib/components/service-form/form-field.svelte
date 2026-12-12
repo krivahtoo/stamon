@@ -26,6 +26,7 @@
   </div>
   {@render children()}
   {#if hint}
-    <p class="text-xs text-muted-foreground">{hint}</p>
+    <!-- Controls point at this with aria-describedby="<id>-hint". -->
+    <p id={id ? `${id}-hint` : undefined} class="text-xs text-muted-foreground">{hint}</p>
   {/if}
 </div>
