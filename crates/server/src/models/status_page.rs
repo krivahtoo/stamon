@@ -7,8 +7,12 @@ use super::{
     maintenance::Maintenance,
 };
 
-/// Days of history shown per service on a public page.
-const HISTORY_DAYS: i64 = 30;
+/// Days of history shown per service on a public page: 60 bars on wide
+/// screens, of which narrow screens show the last 30.
+const HISTORY_DAYS: i64 = 60;
+
+/// Days covered by the shorter uptime figure shown on narrow screens.
+const RECENT_DAYS: i64 = 30;
 
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct StatusPage {
@@ -99,8 +103,11 @@ pub struct DayUptime {
 pub struct PublicService {
     pub name: String,
     pub status: Status,
+    /// Uptime over the whole history.
     pub uptime: Option<f64>,
-    /// The last 30 days, oldest first.
+    /// Uptime over the last 30 days.
+    pub uptime_30d: Option<f64>,
+    /// The last 60 days, oldest first.
     pub days: Vec<DayUptime>,
 }
 
@@ -265,6 +272,7 @@ impl StatusPage {
         let since = now - TimeDelta::days(HISTORY_DAYS - 1);
         let first_day = since.date_naive();
         let since = first_day.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc();
+        let recent_since = since + TimeDelta::days(HISTORY_DAYS - RECENT_DAYS);
 
         let mut services = Vec::new();
         let mut maintenance: Vec<Maintenance> = Vec::new();
@@ -282,6 +290,7 @@ impl StatusPage {
                 name,
                 status,
                 uptime: Log::uptime(pool, *service_id, since).await?.percent,
+                uptime_30d: Log::uptime(pool, *service_id, recent_since).await?.percent,
                 days: fill_days(first_day, now.date_naive(), &counts),
             });
             for window in Maintenance::upcoming_for_service(pool, *service_id, now).await? {
@@ -398,6 +407,18 @@ mod tests {
         let now = Utc::now();
         // Service 3 is paused in the fixtures.
         StatusPage::insert(&pool, page("acme", true, &[1, 3, 2])).await?;
+        // Inside the 60-day history but outside the last 30 days.
+        Log::insert(
+            &pool,
+            LogForCreate {
+                service_id: 1,
+                status: Status::Up,
+                message: None,
+                time: Some(now - TimeDelta::days(45)),
+                duration: 10,
+            },
+        )
+        .await?;
         for status in [Status::Up, Status::Up, Status::Up, Status::Down] {
             Log::insert(
                 &pool,
@@ -433,7 +454,8 @@ mod tests {
             ["Service One", "Service Two"],
             "paused service hidden"
         );
-        assert_eq!(view.services[0].uptime, Some(75.0));
+        assert_eq!(view.services[0].uptime, Some(80.0));
+        assert_eq!(view.services[0].uptime_30d, Some(75.0));
         assert_eq!(view.services[0].days.len(), HISTORY_DAYS as usize);
         assert_eq!(view.services[0].days.last().unwrap().uptime, Some(75.0));
         assert_eq!(view.maintenance.len(), 1);
