@@ -40,7 +40,7 @@ export const typeLabel = (type) => typeLabels[type] ?? type;
  * @param {number} [limit]
  * @returns {Promise<RecentChecks>}
  */
-export async function loadRecentChecks(serviceId, limit = 32) {
+export async function loadRecentChecks(serviceId, limit = 90) {
   const res = await cfetch(`/services/${serviceId}/logs?limit=${limit}`);
   if (!res.ok) return { ticks: [] };
 

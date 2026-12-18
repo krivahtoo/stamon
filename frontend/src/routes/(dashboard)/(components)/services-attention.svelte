@@ -138,7 +138,7 @@
                 </Badge>
               </Table.Cell>
               <Table.Cell class="max-w-0">
-                <UptimeBar ticks={recent?.ticks ?? []} uptime={recent?.uptime} />
+                <UptimeBar ticks={recent?.ticks ?? []} uptime={recent?.uptime} fit />
               </Table.Cell>
               <Table.Cell
                 class="hidden text-right font-mono text-muted-foreground tabular-nums lg:table-cell"

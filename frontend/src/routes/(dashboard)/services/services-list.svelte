@@ -319,10 +319,10 @@
                   {#if visible.uptime}
                     <Table.Cell class="max-w-0">
                       {#if service.active}
-                        <UptimeBar ticks={recent?.ticks ?? []} uptime={recent?.uptime} />
+                        <UptimeBar ticks={recent?.ticks ?? []} uptime={recent?.uptime} fit />
                       {:else}
                         <div class="flex items-center gap-3">
-                          <UptimeBar ticks={recent?.ticks ?? []} class="opacity-40" />
+                          <UptimeBar ticks={recent?.ticks ?? []} fit class="flex-1 opacity-40" />
                           <StatusPill>Paused</StatusPill>
                         </div>
                       {/if}
