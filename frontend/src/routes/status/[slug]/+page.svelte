@@ -12,7 +12,9 @@
     dayTone,
     formatUptime,
     formatWindow,
+    isOlderDay,
     legend,
+    RECENT_DAYS,
     serviceStatus
   } from './status-page.js';
 
@@ -25,6 +27,9 @@
   let { data } = $props();
   let page = $derived(data.page);
   let overall = $derived(banner(page.status, page.services));
+  // Wide screens show the whole history, narrow ones only the last RECENT_DAYS.
+  let historyDays = $derived(page.services[0]?.days.length ?? RECENT_DAYS);
+  let recentDays = $derived(Math.min(historyDays, RECENT_DAYS));
 
   /** @param {string} time */
   const formatTime = (time) =>
@@ -71,7 +76,10 @@
     <Card.Root class="gap-0 bg-background py-0">
       <header class="flex items-center justify-between gap-3 border-b px-4 py-4 sm:px-5">
         <h2 class="text-base font-bold tracking-[-0.015em]">Services</h2>
-        <p class="text-sm text-muted-foreground">Uptime, last 30 days</p>
+        <p class="text-sm text-muted-foreground">
+          <span class="sm:hidden">Uptime, last {recentDays} days</span>
+          <span class="hidden sm:inline">Uptime, last {historyDays} days</span>
+        </p>
       </header>
 
       {#each page.services as service, i (i)}
@@ -79,22 +87,26 @@
         <section class="flex flex-col gap-2.5 border-b px-4 py-[18px] last:border-b-0 sm:px-5">
           <div class="flex items-center gap-3">
             <h3 class="min-w-0 flex-1 truncate text-base font-semibold">{service.name}</h3>
-            <span class="shrink-0 font-mono text-sm font-bold text-muted-foreground tabular-nums">
+            <span
+              class="shrink-0 font-mono text-sm font-bold text-muted-foreground tabular-nums sm:hidden"
+            >
+              {formatUptime(service.uptime_30d)}
+            </span>
+            <span
+              class="hidden shrink-0 font-mono text-sm font-bold text-muted-foreground tabular-nums sm:inline"
+            >
               {formatUptime(service.uptime)}
             </span>
             <StatusPill tone={status.tone}>{status.label}</StatusPill>
           </div>
 
-          <div
-            class="flex h-6 gap-0.5 sm:h-8"
-            role="group"
-            aria-label={`Daily uptime of ${service.name}`}
-          >
-            {#each service.days as day (day.date)}
+          <div class="flex h-7 gap-0.5" role="group" aria-label={`Daily uptime of ${service.name}`}>
+            {#each service.days as day, d (day.date)}
               <Tooltip.Root delayDuration={0}>
                 <Tooltip.Trigger
                   class={cn(
-                    'h-full min-w-0 flex-1 rounded-[2px] sm:rounded',
+                    'h-full min-w-0 flex-1 rounded',
+                    isOlderDay(d, service.days.length) && 'hidden sm:block',
                     toneFill[dayTone(day.uptime)]
                   )}
                   aria-label={`${formatDate(day.date)}: ${formatUptime(day.uptime)}`}
@@ -107,7 +119,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>{service.days.length} days ago</span>
+            <span class="sm:hidden">{Math.min(service.days.length, RECENT_DAYS)} days ago</span>
+            <span class="hidden sm:inline">{service.days.length} days ago</span>
             <span>Today</span>
           </div>
         </section>

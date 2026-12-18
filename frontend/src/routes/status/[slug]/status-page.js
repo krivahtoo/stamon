@@ -6,8 +6,24 @@ import { statuses, StatusValue } from '$lib/data/table.js';
  * @typedef {import('$lib/components/dashboard/tones.js').Tone} Tone
  * @typedef {'operational' | 'degraded' | 'outage' | 'maintenance'} OverallStatus
  * @typedef {{ date: string, uptime: number | null }} DayUptime
- * @typedef {{ name: string, status: number, uptime: number | null, days: DayUptime[] }} PublicService
+ * @typedef {{
+ *   name: string,
+ *   status: number,
+ *   uptime: number | null,
+ *   uptime_30d: number | null,
+ *   days: DayUptime[]
+ * }} PublicService
  */
+
+/** Days of history narrow screens show; wide screens show all of it. */
+export const RECENT_DAYS = 30;
+
+/**
+ * Whether a day is older than the window narrow screens show.
+ * @param {number} index - The day's position, oldest first.
+ * @param {number} total - How many days there are.
+ */
+export const isOlderDay = (index, total) => index < total - RECENT_DAYS;
 
 /** @type {Record<OverallStatus, { title: string, tone: Tone }>} */
 const banners = {

@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { StatusValue } from '$lib/data/table.js';
-import { banner, dayTone, formatUptime, formatWindow, serviceStatus } from './status-page.js';
+import {
+  banner,
+  dayTone,
+  formatUptime,
+  formatWindow,
+  isOlderDay,
+  serviceStatus
+} from './status-page.js';
 
 /**
  * @param {string} name
  * @param {number} status
  */
-const service = (name, status) => ({ name, status, uptime: 100, days: [] });
+const service = (name, status) => ({ name, status, uptime: 100, uptime_30d: 100, days: [] });
 
 describe('banner', () => {
   it('is green with no body when everything is up', () => {
@@ -84,5 +91,19 @@ describe('formatWindow', () => {
   it('shows the end date when it is another day', () => {
     const text = formatWindow('2026-10-19T23:00:00', '2026-10-20T01:00:00', 'en-US');
     expect(text).toBe('Mon, Oct 19, 23:00 – Tue, Oct 20, 01:00');
+  });
+});
+
+describe('isOlderDay', () => {
+  it('marks the days before the last 30 of 60', () => {
+    expect(isOlderDay(0, 60)).toBe(true);
+    expect(isOlderDay(29, 60)).toBe(true);
+    expect(isOlderDay(30, 60)).toBe(false);
+    expect(isOlderDay(59, 60)).toBe(false);
+  });
+
+  it('keeps every day when there are 30 or fewer', () => {
+    expect(isOlderDay(0, 30)).toBe(false);
+    expect(isOlderDay(0, 10)).toBe(false);
   });
 });
