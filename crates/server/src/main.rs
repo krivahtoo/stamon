@@ -48,7 +48,13 @@ pub const VERSION: &str = match option_env!("STAMON_VERSION") {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt::init();
+    // RUST_LOG sets the log level; without it, log at info.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
 
     let env = env_config();
     info!("Running stamon version: {}", VERSION);
