@@ -11,7 +11,7 @@ use apalis::{
 use apalis_cron::{CronStream, Schedule};
 use apalis_sql::sqlite::SqliteStorage;
 use tower::load_shed::LoadShedLayer;
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, trace};
 
 use crate::{
     AppState,
@@ -60,24 +60,24 @@ pub async fn monitors(state: &AppState) -> Result<(), Box<dyn std::error::Error>
             let worker_id = e.id();
             match e.inner() {
                 Event::Start => {
-                    info!(target: "worker", worker = %worker_id, "started");
+                    debug!(target: "worker", worker = %worker_id, "started");
                 }
                 Event::Engage(task_id) => {
                     if worker_id.name() != "uptime-timer" {
-                        debug!(target: "worker", worker = %worker_id, task = %task_id, "engaged");
+                        trace!(target: "worker", worker = %worker_id, task = %task_id, "engaged");
                     }
                 }
                 Event::Idle => {
-                    debug!(target: "worker", worker = %worker_id, "idle");
+                    trace!(target: "worker", worker = %worker_id, "idle");
                 }
                 Event::Error(e) => {
                     error!(target: "worker", worker = %worker_id, "error: {e:?}");
                 }
                 Event::Exit => {
-                    info!(target: "worker", worker = %worker_id, "exited");
+                    debug!(target: "worker", worker = %worker_id, "exited");
                 }
                 Event::Stop => {
-                    info!(target: "worker", worker = %worker_id, "stopped");
+                    debug!(target: "worker", worker = %worker_id, "stopped");
                 }
                 _ => {}
             }
