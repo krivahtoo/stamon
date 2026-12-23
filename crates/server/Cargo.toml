@@ -22,7 +22,7 @@ sqlx = { version = "0.8.3", features = ["chrono", "json", "sqlite", "macros", "u
 tokio = { version = "1.37.0", features = ["fs", "rt", "rt-multi-thread", "macros", "net", "signal", "time"] }
 tower-http = { version = "0.6.2", features = ["fs", "trace", "timeout", "cors"] }
 tracing = "0.1.40"
-tracing-subscriber = "0.3.18"
+tracing-subscriber = { version = "0.3.18", features = ["env-filter"] }
 apalis = { version = "0.7.1", features = ["catch-panic", "limit", "retry", "timeout"] }
 tower = { version = "0.5.2", features = ["load-shed"] }
 serde_repr = "0.1.19"
