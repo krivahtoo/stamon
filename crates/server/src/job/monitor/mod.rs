@@ -1,4 +1,8 @@
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use alerts::{Alert, AlertStatus};
 use apalis::prelude::{Context, Data, Storage, Worker};
@@ -6,6 +10,7 @@ use apalis_sql::sqlite::SqliteStorage;
 use checks::{CheckConfig, CheckOutcome, CheckStatus, Targets};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tracing::{debug, error};
 
 use crate::{
@@ -263,6 +268,22 @@ pub async fn record(state: &AppState, svc: &Service, time: DateTime<Utc>, outcom
     record_log(state, svc, to_log(svc.id, time, outcome), None).await;
 }
 
+/// Hold while storing, announcing and queueing a service's result, so one
+/// transition's alerts are queued before the next transition is stored. A
+/// missed-heartbeat Down can't then be queued after the recovery that
+/// replaced it.
+async fn lock_service(id: u32) -> OwnedMutexGuard<()> {
+    static LOCKS: LazyLock<Mutex<HashMap<u32, Arc<AsyncMutex<()>>>>> =
+        LazyLock::new(Default::default);
+    let lock = LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id)
+        .or_default()
+        .clone();
+    lock.lock_owned().await
+}
+
 /// Store a result, then announce it and queue its alerts. With a `guard`,
 /// nothing happens if a heartbeat has arrived since the result was decided.
 async fn record_log(
@@ -277,6 +298,7 @@ async fn record_log(
         retrying,
     } = evaluate(svc, log);
 
+    let _lock = lock_service(svc.id).await;
     let stored = match guard {
         Some(guard) => Log::insert_unless_pushed(&state.pool, status_log.clone(), guard).await,
         None => Log::insert(&state.pool, status_log.clone())
@@ -292,7 +314,14 @@ async fn record_log(
             );
             return;
         }
-        // Still announce it: better a result that wasn't saved than silence.
+        // A heartbeat may have arrived, so a guarded Down that wasn't stored
+        // can't be trusted; the next deadline check tries again.
+        Err(e) if guard.is_some() => {
+            error!("Failed to store log for service {}: {e}", svc.id);
+            return;
+        }
+        // Otherwise still announce it: better a result that wasn't saved
+        // than silence.
         Err(e) => error!("Failed to store log for service {}: {e}", svc.id),
     }
 

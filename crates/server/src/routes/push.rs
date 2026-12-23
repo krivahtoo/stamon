@@ -75,7 +75,13 @@ async fn push(
         latency: Duration::from_millis(heartbeat.ping.unwrap_or(0)),
         message: heartbeat.msg.filter(|m| !m.trim().is_empty()),
     };
-    record(&state, &svc, now, outcome).await;
+    // The heartbeat is already stored, so recording its result must finish
+    // even if the request times out; otherwise a recovery alert is lost.
+    let recording = tokio::spawn(async move { record(&state, &svc, now, outcome).await });
+    if let Err(e) = recording.await {
+        error!("Failed to record heartbeat result: {e}");
+        return message(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error");
+    }
     message(StatusCode::OK, "ok")
 }
 
