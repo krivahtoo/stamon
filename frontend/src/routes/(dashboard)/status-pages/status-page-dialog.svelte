@@ -52,7 +52,14 @@
 
   /** @returns {Body} */
   function emptyForm() {
-    return { title: '', slug: '', description: '', published: false, service_ids: [] };
+    return {
+      title: '',
+      slug: '',
+      description: '',
+      published: false,
+      domain: '',
+      service_ids: []
+    };
   }
 
   /**
@@ -67,6 +74,7 @@
           slug: page.slug,
           description: page.description ?? '',
           published: page.published,
+          domain: page.domain ?? '',
           service_ids: [...page.service_ids]
         }
       : emptyForm();
@@ -95,7 +103,10 @@
   async function save() {
     saving = true;
     try {
-      await onsave({ ...form, service_ids: [...form.service_ids] }, editing);
+      await onsave(
+        { ...form, domain: form.domain?.trim() || null, service_ids: [...form.service_ids] },
+        editing
+      );
       open = false;
     } catch {
       // The page shows the error, and the dialog stays open to fix it.
@@ -146,6 +157,23 @@
 
       <FormField label="Description" id="description" optional>
         <Textarea id="description" bind:value={form.description} rows={2} />
+      </FormField>
+
+      <FormField
+        label="Custom domain"
+        id="domain"
+        optional
+        hint="Serves the page at the root of its own domain. Point the domain at your reverse proxy first."
+      >
+        <Input
+          id="domain"
+          aria-describedby="domain-hint"
+          bind:value={form.domain}
+          placeholder="status.example.com"
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+        />
       </FormField>
 
       <div class="flex items-center justify-between gap-4 rounded-lg border px-4 py-3">

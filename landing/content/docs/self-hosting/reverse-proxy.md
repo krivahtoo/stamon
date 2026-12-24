@@ -28,7 +28,7 @@ machine won't keep you signed in.
 Caddy gets a certificate and proxies WebSockets automatically:
 
 ```
-status.example.com {
+stamon.example.com {
     reverse_proxy localhost:3000
 }
 ```
@@ -37,7 +37,7 @@ status.example.com {
 ```nginx
 server {
     listen 443 ssl;
-    server_name status.example.com;
+    server_name stamon.example.com;
     # ssl_certificate and ssl_certificate_key here
 
     location / {
@@ -57,6 +57,46 @@ server {
 ```
 {% </devlab.tab> %}
 {% </devlab.tabs> %}
+
+## Status page domains {#status-page-domains}
+
+A [status page](@/docs/features/status-pages.md#custom-domain) with a custom
+domain is served by the same Stamon, which picks the page by the request's
+`Host` (or `X-Forwarded-Host`). Point both domains at the proxy, and proxy both
+to Stamon with the original host. The status page domain needs no `/ws` block.
+
+{% <devlab.tabs sync="reverse-proxy" label="Reverse proxy"> %}
+{% <devlab.tab name="Caddy" value="caddy" selected={true}> %}
+```
+stamon.example.com {
+    reverse_proxy localhost:3000
+}
+
+status.example.com {
+    reverse_proxy localhost:3000
+}
+```
+{% </devlab.tab> %}
+{% <devlab.tab name="nginx" value="nginx"> %}
+Keep the `server` block above for the dashboard, and add one for the page:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name status.example.com;
+    # ssl_certificate and ssl_certificate_key for status.example.com here
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+    }
+}
+```
+{% </devlab.tab> %}
+{% </devlab.tabs> %}
+
+TLS is up to the proxy: Caddy gets a certificate for each domain, and with
+nginx you need one covering the status page domain.
 
 {% <devlab.callout type="warning" title="Live updates stop after upgrading"> %}
 If the dashboard keeps showing "Websocket disconnected", your proxy is

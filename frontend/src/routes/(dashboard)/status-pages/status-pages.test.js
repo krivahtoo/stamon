@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StatusValue } from '$lib/data/table.js';
-import { move, overall, publicPath, serviceStatus, slugify } from './status-pages.js';
+import { domainUrl, move, overall, publicPath, serviceStatus, slugify } from './status-pages.js';
 
 /**
  * @param {number} last_status
@@ -18,6 +18,12 @@ describe('slugify', () => {
 describe('publicPath', () => {
   it('is under /status', () => {
     expect(publicPath('acme')).toBe('/status/acme');
+  });
+});
+
+describe('domainUrl', () => {
+  it('is the root of the domain over HTTPS', () => {
+    expect(domainUrl('status.example.com')).toBe('https://status.example.com/');
   });
 });
 

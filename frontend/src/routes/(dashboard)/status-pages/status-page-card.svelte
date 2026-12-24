@@ -2,6 +2,7 @@
   import { toast } from 'svelte-sonner';
   import Copy from '@lucide/svelte/icons/copy';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Globe from '@lucide/svelte/icons/globe';
   import Link from '@lucide/svelte/icons/link';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -9,7 +10,7 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { StatusDot, StatusPill } from '$lib/components/dashboard/index.js';
-  import { overall, publicPath, serviceStatus } from './status-pages.js';
+  import { domainUrl, overall, publicPath, serviceStatus } from './status-pages.js';
 
   /**
    * @typedef {Object} Props
@@ -61,16 +62,29 @@
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <button
-        type="button"
-        onclick={copy}
-        class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-raised px-2 py-1 font-mono text-xs text-muted-foreground transition-colors duration-160 ease-in-out hover:text-foreground"
-      >
-        <Link class="size-3.5 shrink-0" aria-hidden="true" />
-        <span class="truncate">{publicPath(page.slug)}</span>
-        <Copy class="size-3.5 shrink-0" aria-hidden="true" />
-        <span class="sr-only">Copy link</span>
-      </button>
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onclick={copy}
+          class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-raised px-2 py-1 font-mono text-xs text-muted-foreground transition-colors duration-160 ease-in-out hover:text-foreground"
+        >
+          <Link class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="truncate">{publicPath(page.slug)}</span>
+          <Copy class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="sr-only">Copy link</span>
+        </button>
+        {#if page.domain}
+          <a
+            href={domainUrl(page.domain)}
+            target="_blank"
+            rel="noreferrer"
+            class="inline-flex max-w-full items-center gap-1.5 rounded-md bg-raised px-2 py-1 font-mono text-xs text-muted-foreground transition-colors duration-160 ease-in-out hover:text-foreground"
+          >
+            <Globe class="size-3.5 shrink-0" aria-hidden="true" />
+            <span class="truncate">{page.domain}</span>
+          </a>
+        {/if}
+      </div>
       {#if shown.length > 0}
         <span class="inline-flex items-center gap-1.5 text-xs font-semibold">
           <StatusDot tone={summary.tone} />
