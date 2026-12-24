@@ -24,7 +24,7 @@ mod service;
 mod settings;
 mod status_pages;
 
-pub use status_pages::page_shell;
+pub use status_pages::{page_shell, status_domain};
 mod users;
 
 /// The response for actions turned off in the public demo, when it is one.

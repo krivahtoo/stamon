@@ -22,6 +22,8 @@ pub struct StatusPage {
     pub title: String,
     pub description: Option<String>,
     pub published: bool,
+    /// A host name serving the page at its root, e.g. `status.example.com`.
+    pub domain: Option<String>,
     /// Services on the page, in order.
     #[sqlx(skip)]
     pub service_ids: Vec<u32>,
@@ -38,10 +40,40 @@ pub struct StatusPageForSave {
     #[serde(default)]
     pub published: bool,
     #[serde(default)]
+    pub domain: Option<String>,
+    #[serde(default)]
     pub service_ids: Vec<u32>,
 }
 
+/// A host name as pages store it: trimmed, lowercase, without a trailing dot.
+/// Blank names are `None`.
+pub fn normalize_domain(domain: &str) -> Option<String> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    (!domain.is_empty()).then_some(domain)
+}
+
+/// Whether `domain`, already normalized, is a plain host name with at least
+/// two labels: no scheme, port or path.
+fn valid_domain(domain: &str) -> bool {
+    domain.len() <= 253
+        && domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+}
+
 impl StatusPageForSave {
+    /// Normalize the domain, turning a blank one into `None`.
+    pub fn normalize(&mut self) {
+        self.domain = self.domain.as_deref().and_then(normalize_domain);
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let slug = &self.slug;
         let valid_slug = !slug.is_empty()
@@ -57,6 +89,14 @@ impl StatusPageForSave {
         }
         if self.title.trim().is_empty() {
             return Err("title must not be empty".into());
+        }
+        if let Some(domain) = &self.domain
+            && !valid_domain(domain)
+        {
+            return Err(
+                "domain must be a host name like status.example.com, without https:// or a path"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -185,6 +225,19 @@ impl StatusPage {
         Ok(pages.into_iter().next())
     }
 
+    /// The page served on `domain`, published or not.
+    pub async fn get_by_domain(
+        pool: &SqlitePool,
+        domain: &str,
+    ) -> sqlx::Result<Option<StatusPage>> {
+        let page = sqlx::query_as("SELECT * FROM StatusPages WHERE domain = ?")
+            .bind(domain)
+            .fetch_optional(pool)
+            .await?;
+        let pages = Self::with_service_ids(pool, page.into_iter().collect()).await?;
+        Ok(pages.into_iter().next())
+    }
+
     async fn save_services(
         tx: &mut sqlx::SqliteConnection,
         page_id: u32,
@@ -212,14 +265,15 @@ impl StatusPage {
     pub async fn insert(pool: &SqlitePool, page: StatusPageForSave) -> sqlx::Result<u32> {
         let mut tx = pool.begin().await?;
         let result = sqlx::query(
-            r#"INSERT INTO StatusPages (user_id, slug, title, description, published)
-               VALUES (?, ?, ?, ?, ?)"#,
+            r#"INSERT INTO StatusPages (user_id, slug, title, description, published, domain)
+               VALUES (?, ?, ?, ?, ?, ?)"#,
         )
         .bind(page.user_id)
         .bind(&page.slug)
         .bind(page.title.trim())
         .bind(page.description.filter(|d| !d.trim().is_empty()))
         .bind(page.published)
+        .bind(page.domain.as_deref().and_then(normalize_domain))
         .execute(&mut *tx)
         .await?;
         let id = result.last_insert_rowid() as u32;
@@ -237,13 +291,14 @@ impl StatusPage {
         let mut tx = pool.begin().await?;
         let result = sqlx::query(
             r#"UPDATE StatusPages
-               SET slug = ?, title = ?, description = ?, published = ?
+               SET slug = ?, title = ?, description = ?, published = ?, domain = ?
                WHERE id = ?"#,
         )
         .bind(&page.slug)
         .bind(page.title.trim())
         .bind(page.description.filter(|d| !d.trim().is_empty()))
         .bind(page.published)
+        .bind(page.domain.as_deref().and_then(normalize_domain))
         .bind(page_id)
         .execute(&mut *tx)
         .await?;
@@ -333,8 +388,16 @@ mod tests {
             title: "Acme status".into(),
             description: None,
             published,
+            domain: None,
             service_ids: service_ids.to_vec(),
         }
+    }
+
+    fn with_domain(domain: &str) -> StatusPageForSave {
+        let mut page = page("acme", true, &[]);
+        page.domain = Some(domain.into());
+        page.normalize();
+        page
     }
 
     #[test]
@@ -362,6 +425,29 @@ mod tests {
         }
         for slug in ["", "Acme", "acme--status", "-acme", "acme status", "acme/x"] {
             assert!(page(slug, true, &[]).validate().is_err(), "{slug}");
+        }
+    }
+
+    #[test]
+    fn domain_validation() {
+        assert_eq!(
+            with_domain("  Status.Example.COM. ").domain.as_deref(),
+            Some("status.example.com")
+        );
+        assert_eq!(with_domain("   ").domain, None, "blank means no domain");
+        for domain in ["status.example.com", "a.b", "status-1.example.co.ke"] {
+            assert!(with_domain(domain).validate().is_ok(), "{domain}");
+        }
+        for domain in [
+            "localhost",
+            "https://status.example.com",
+            "status.example.com:8443",
+            "status.example.com/acme",
+            "-status.example.com",
+            "status..example.com",
+            "status_page.example.com",
+        ] {
+            assert!(with_domain(domain).validate().is_err(), "{domain}");
         }
     }
 
@@ -399,6 +485,39 @@ mod tests {
         assert_eq!(StatusPage::list(&pool).await?.len(), 1);
         assert_eq!(StatusPage::delete(&pool, id).await?, 1);
         assert!(StatusPage::list(&pool).await?.is_empty());
+        Ok(())
+    }
+
+    #[sqlx::test(fixtures(path = "fixtures", scripts("users", "services")))]
+    async fn domains_are_unique(pool: SqlitePool) -> sqlx::Result<()> {
+        // Pages without a domain don't collide.
+        StatusPage::insert(&pool, page("one", true, &[])).await?;
+        StatusPage::insert(&pool, page("two", true, &[])).await?;
+
+        let mut acme = page("acme", true, &[1]);
+        acme.domain = Some("Status.Example.com".into());
+        let id = StatusPage::insert(&pool, acme.clone()).await?;
+        let found = StatusPage::get_by_domain(&pool, "status.example.com")
+            .await?
+            .unwrap();
+        assert_eq!(found.id, id, "stored normalized");
+        assert_eq!(found.service_ids, [1]);
+        assert!(
+            StatusPage::get_by_domain(&pool, "other.example.com")
+                .await?
+                .is_none()
+        );
+
+        acme.slug = "acme-v2".into();
+        assert!(StatusPage::insert(&pool, acme.clone()).await.is_err());
+
+        acme.domain = None;
+        assert!(StatusPage::replace(&pool, id, acme).await?);
+        assert!(
+            StatusPage::get_by_domain(&pool, "status.example.com")
+                .await?
+                .is_none()
+        );
         Ok(())
     }
 

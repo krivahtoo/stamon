@@ -16,7 +16,7 @@ use ws::ws_handler;
 
 use crate::{
     config::env_config,
-    routes::{page_shell, routes},
+    routes::{page_shell, routes, status_domain},
     ws::Event as WsEvent,
 };
 
@@ -97,6 +97,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .merge(ws_route)
         .fallback_service(serve_dir)
+        // Status page domains serve only their page, never the dashboard.
+        .layer(middleware::from_fn_with_state(state.clone(), status_domain))
         .layer(middleware::from_fn(request_logger))
         .layer((
             /*
