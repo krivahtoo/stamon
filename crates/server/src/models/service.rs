@@ -8,6 +8,12 @@ use crate::{build_query_bind, build_update_query};
 
 use super::log::Status;
 
+/// A guard for writes about a missed heartbeat: they only apply while the
+/// service's `last_push_at` is still this value, so a heartbeat that arrives
+/// while the missed one is being recorded wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoPushSince(pub Option<i64>);
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Service {
     pub id: u32,
@@ -351,6 +357,25 @@ impl Service {
             .bind(service_id)
             .execute(pool)
             .await?;
+        Ok(())
+    }
+
+    /// [`Service::set_consecutive_failures`], unless a heartbeat has been
+    /// recorded since `guard`; the heartbeat's own result sets the count then.
+    pub async fn set_consecutive_failures_unless_pushed(
+        pool: &SqlitePool,
+        service_id: u32,
+        failures: u32,
+        NoPushSince(last_push_at): NoPushSince,
+    ) -> sqlx::Result<()> {
+        sqlx::query(
+            "UPDATE Services SET consecutive_failures = ? WHERE id = ? AND last_push_at IS ?",
+        )
+        .bind(failures)
+        .bind(service_id)
+        .bind(last_push_at)
+        .execute(pool)
+        .await?;
         Ok(())
     }
 

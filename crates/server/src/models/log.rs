@@ -7,6 +7,8 @@ use sqlx::{
     prelude::{FromRow, Type},
 };
 
+use super::service::NoPushSince;
+
 #[derive(Debug, Clone, Copy, Type, Default, Deserialize_repr, Serialize_repr)]
 #[repr(u8)]
 pub enum Status {
@@ -54,37 +56,58 @@ pub struct Incident {
 
 impl Log {
     pub async fn insert(pool: &SqlitePool, log: LogForCreate) -> sqlx::Result<u64> {
-        // Construct the base query
-        let mut query = "INSERT INTO Logs (service_id, status, duration".to_string();
-        if log.message.is_some() {
-            query.push_str(", message");
-        }
-        if log.time.is_some() {
-            query.push_str(", time");
-        }
-        query.push_str(") VALUES (?, ?, ?");
-        if log.message.is_some() {
-            query.push_str(", ?");
-        }
-        if log.time.is_some() {
-            query.push_str(", ?");
-        }
-        query.push(')');
+        Self::insert_where(pool, log, None).await
+    }
 
-        // Create a query builder and bind parameters
+    /// Insert `log` only if no heartbeat has been recorded for its service
+    /// since `guard`. The check and the insert (with the trigger that sets the
+    /// service's status) are one statement, so a heartbeat can't land between
+    /// them. Returns whether the log was stored.
+    pub async fn insert_unless_pushed(
+        pool: &SqlitePool,
+        log: LogForCreate,
+        guard: NoPushSince,
+    ) -> sqlx::Result<bool> {
+        Ok(Self::insert_where(pool, log, Some(guard)).await? > 0)
+    }
+
+    async fn insert_where(
+        pool: &SqlitePool,
+        log: LogForCreate,
+        guard: Option<NoPushSince>,
+    ) -> sqlx::Result<u64> {
+        let mut columns = "service_id, status, duration".to_string();
+        let mut values = "?, ?, ?".to_string();
+        if log.message.is_some() {
+            columns.push_str(", message");
+            values.push_str(", ?");
+        }
+        if log.time.is_some() {
+            columns.push_str(", time");
+            values.push_str(", ?");
+        }
+        let mut query = format!("INSERT INTO Logs ({columns}) SELECT {values}");
+        if guard.is_some() {
+            query.push_str(
+                " WHERE EXISTS (SELECT 1 FROM Services WHERE id = ? AND last_push_at IS ?)",
+            );
+        }
+
+        let service_id = log.service_id;
         let mut query_builder = sqlx::query(&query)
-            .bind(log.service_id)
+            .bind(service_id)
             .bind(log.status)
             .bind(log.duration);
-
         if let Some(message) = log.message {
             query_builder = query_builder.bind(message);
         }
         if let Some(time) = log.time {
             query_builder = query_builder.bind(time);
         }
+        if let Some(NoPushSince(last_push_at)) = guard {
+            query_builder = query_builder.bind(service_id).bind(last_push_at);
+        }
 
-        // Execute the query
         let result = query_builder.execute(pool).await?;
         Ok(result.rows_affected())
     }

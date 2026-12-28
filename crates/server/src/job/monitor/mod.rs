@@ -1,4 +1,8 @@
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration,
+};
 
 use alerts::{Alert, AlertStatus};
 use apalis::prelude::{Context, Data, Storage, Worker};
@@ -6,6 +10,7 @@ use apalis_sql::sqlite::SqliteStorage;
 use checks::{CheckConfig, CheckOutcome, CheckStatus, Targets};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tracing::{debug, error};
 
 use crate::{
@@ -16,7 +21,7 @@ use crate::{
         channel::Channel,
         log::{Log, LogForCreate, Status},
         maintenance::Maintenance,
-        service::Service,
+        service::{NoPushSince, Service},
     },
     ws::{Event, Level, Notification},
 };
@@ -151,7 +156,7 @@ pub async fn job_monitor(job: CheckJob, worker: Worker<Context>, state: Data<App
                 time: Some(time),
                 duration: 0,
             };
-            record_log(&state, &svc, log).await;
+            record_log(&state, &svc, log, None).await;
             return;
         }
         Ok(None) => (),
@@ -167,14 +172,21 @@ pub async fn job_monitor(job: CheckJob, worker: Worker<Context>, state: Data<App
             }
             return;
         }
-        Some(_) => CheckOutcome {
-            status: CheckStatus::Down,
-            latency: Duration::ZERO,
-            message: Some(format!(
-                "No heartbeat received for {}s",
-                time.timestamp() - svc.last_push_at.unwrap_or(0)
-            )),
-        },
+        // Late. A heartbeat may still arrive before this is stored, so it's
+        // only stored if none has.
+        Some(_) => {
+            let outcome = CheckOutcome {
+                status: CheckStatus::Down,
+                latency: Duration::ZERO,
+                message: Some(format!(
+                    "No heartbeat received for {}s",
+                    time.timestamp() - svc.last_push_at.unwrap_or(0)
+                )),
+            };
+            let guard = NoPushSince(svc.last_push_at);
+            record_log(&state, &svc, to_log(svc.id, time, outcome), Some(guard)).await;
+            return;
+        }
         None => {
             // The demo is open to anyone, so it mustn't reach its own network.
             let targets = if env_config().demo {
@@ -253,15 +265,65 @@ pub async fn record(state: &AppState, svc: &Service, time: DateTime<Utc>, outcom
     {
         error!("Failed to send notification: {:?}", e);
     }
-    record_log(state, svc, to_log(svc.id, time, outcome)).await;
+    record_log(state, svc, to_log(svc.id, time, outcome), None).await;
 }
 
-async fn record_log(state: &AppState, svc: &Service, log: LogForCreate) {
+/// Hold while storing, announcing and queueing a service's result, so one
+/// transition's alerts are queued before the next transition is stored. A
+/// missed-heartbeat Down can't then be queued after the recovery that
+/// replaced it.
+async fn lock_service(id: u32) -> OwnedMutexGuard<()> {
+    static LOCKS: LazyLock<Mutex<HashMap<u32, Arc<AsyncMutex<()>>>>> =
+        LazyLock::new(Default::default);
+    let lock = LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(id)
+        .or_default()
+        .clone();
+    lock.lock_owned().await
+}
+
+/// Store a result, then announce it and queue its alerts. With a `guard`,
+/// nothing happens if a heartbeat has arrived since the result was decided.
+async fn record_log(
+    state: &AppState,
+    svc: &Service,
+    log: LogForCreate,
+    guard: Option<NoPushSince>,
+) {
     let Evaluation {
         log: status_log,
         consecutive_failures,
         retrying,
     } = evaluate(svc, log);
+
+    let _lock = lock_service(svc.id).await;
+    let stored = match guard {
+        Some(guard) => Log::insert_unless_pushed(&state.pool, status_log.clone(), guard).await,
+        None => Log::insert(&state.pool, status_log.clone())
+            .await
+            .map(|_| true),
+    };
+    match stored {
+        Ok(true) => (),
+        Ok(false) => {
+            debug!(
+                "Heartbeat for service {} arrived during its deadline check; not marking it down",
+                svc.id
+            );
+            return;
+        }
+        // A heartbeat may have arrived, so a guarded Down that wasn't stored
+        // can't be trusted; the next deadline check tries again.
+        Err(e) if guard.is_some() => {
+            error!("Failed to store log for service {}: {e}", svc.id);
+            return;
+        }
+        // Otherwise still announce it: better a result that wasn't saved
+        // than silence.
+        Err(e) => error!("Failed to store log for service {}: {e}", svc.id),
+    }
 
     if let Err(e) = state.tx.send(Event::Log(status_log.clone())) {
         error!("Failed to send notification: {:?}", e);
@@ -275,13 +337,19 @@ async fn record_log(state: &AppState, svc: &Service, log: LogForCreate) {
     }
     queue_alerts(state, svc, &status_log).await;
 
-    if let Err(e) = Log::insert(&state.pool, status_log).await {
-        error!("error {e}");
+    let failures = match guard {
+        Some(guard) => {
+            Service::set_consecutive_failures_unless_pushed(
+                &state.pool,
+                svc.id,
+                consecutive_failures,
+                guard,
+            )
+            .await
+        }
+        None => Service::set_consecutive_failures(&state.pool, svc.id, consecutive_failures).await,
     };
-
-    if let Err(e) =
-        Service::set_consecutive_failures(&state.pool, svc.id, consecutive_failures).await
-    {
+    if let Err(e) = failures {
         error!("Failed to update failure count for service {}: {e}", svc.id);
     }
     if retrying {
@@ -323,6 +391,103 @@ mod tests {
             service_type: "ping".into(),
             target: Some(url.into()),
         }
+    }
+
+    /// A push monitor that last heard from its job at 1000 and is up.
+    async fn push_service(pool: &sqlx::SqlitePool) -> sqlx::Result<(AppState, Service)> {
+        sqlx::query("INSERT INTO Users (username, password) VALUES ('admin', 'x')")
+            .execute(pool)
+            .await?;
+        sqlx::query(
+            r#"INSERT INTO Services (
+                   user_id, active, name, interval, timeout, retry, retry_interval, invert,
+                   last_status, last_push_at, config, tags
+               )
+               VALUES (1, 1, 'cron', 60, 10, 0, 0, 0, 1, 1000,
+                       '{"type":"push","token":"cron-token-123456","grace_secs":10}', '[]')"#,
+        )
+        .execute(pool)
+        .await?;
+        let svc = Service::get(pool, 1).await?.unwrap();
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let state = std::sync::Arc::new(crate::AppStateInner {
+            pool: pool.clone(),
+            tx,
+        });
+        Ok((state, svc))
+    }
+
+    fn missed_heartbeat() -> LogForCreate {
+        LogForCreate {
+            service_id: 1,
+            status: Status::Down,
+            message: Some("No heartbeat received for 75s".into()),
+            time: Some(Utc::now()),
+            duration: 0,
+        }
+    }
+
+    async fn log_count(pool: &sqlx::SqlitePool) -> sqlx::Result<i64> {
+        sqlx::query_scalar("SELECT COUNT(*) FROM Logs WHERE service_id = 1")
+            .fetch_one(pool)
+            .await
+    }
+
+    #[sqlx::test]
+    async fn heartbeat_during_deadline_check_prevents_down(
+        pool: sqlx::SqlitePool,
+    ) -> sqlx::Result<()> {
+        let (state, stale) = push_service(&pool).await?;
+        let mut events = state.tx.subscribe();
+
+        // The job has loaded the service and found it late; the heartbeat
+        // lands before the job stores its result.
+        Service::record_push(&pool, stale.id, 2_000, 2_070).await?;
+        let guard = NoPushSince(stale.last_push_at);
+        record_log(&state, &stale, missed_heartbeat(), Some(guard)).await;
+
+        assert_eq!(log_count(&pool).await?, 0, "no Down log");
+        let svc = Service::get(&pool, 1).await?.unwrap();
+        assert!(matches!(svc.last_status, Status::Up));
+        assert_eq!(svc.consecutive_failures, 0);
+        assert!(events.try_recv().is_err(), "nothing announced");
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn missed_heartbeat_marks_down(pool: sqlx::SqlitePool) -> sqlx::Result<()> {
+        let (state, svc) = push_service(&pool).await?;
+        let mut events = state.tx.subscribe();
+
+        let guard = NoPushSince(svc.last_push_at);
+        record_log(&state, &svc, missed_heartbeat(), Some(guard)).await;
+
+        assert_eq!(log_count(&pool).await?, 1);
+        let svc = Service::get(&pool, 1).await?.unwrap();
+        assert!(matches!(svc.last_status, Status::Down));
+        assert_eq!(svc.consecutive_failures, 1);
+        assert!(matches!(events.try_recv(), Ok(Event::Log(_))));
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn heartbeat_after_stored_down_counts_failures_from_zero(
+        pool: sqlx::SqlitePool,
+    ) -> sqlx::Result<()> {
+        let (_state, svc) = push_service(&pool).await?;
+        let guard = NoPushSince(svc.last_push_at);
+        assert!(Log::insert_unless_pushed(&pool, missed_heartbeat(), guard).await?);
+
+        // The heartbeat lands before the job updates the failure count.
+        Service::record_push(&pool, svc.id, 2_000, 2_070).await?;
+        Service::set_consecutive_failures(&pool, svc.id, 0).await?;
+        Service::set_consecutive_failures_unless_pushed(&pool, svc.id, 1, guard).await?;
+
+        assert_eq!(
+            Service::get(&pool, 1).await?.unwrap().consecutive_failures,
+            0
+        );
+        Ok(())
     }
 
     #[test]

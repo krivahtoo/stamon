@@ -61,13 +61,27 @@ async fn push(
         error!("Failed to record heartbeat for service {}: {e}", svc.id);
         return message(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error");
     }
+    // A missed-heartbeat Down may have been stored since the service was
+    // loaded, but none can be stored from now on. Reload so this result is
+    // compared with that status and sends the recovery alert.
+    match Service::get(&state.pool, svc.id).await {
+        Ok(Some(fresh)) => svc = fresh,
+        Ok(None) => return message(StatusCode::NOT_FOUND, "Push monitor not found or paused"),
+        Err(e) => error!("Failed to reload service {}: {e}", svc.id),
+    }
 
     let outcome = CheckOutcome {
         status,
         latency: Duration::from_millis(heartbeat.ping.unwrap_or(0)),
         message: heartbeat.msg.filter(|m| !m.trim().is_empty()),
     };
-    record(&state, &svc, now, outcome).await;
+    // The heartbeat is already stored, so recording its result must finish
+    // even if the request times out; otherwise a recovery alert is lost.
+    let recording = tokio::spawn(async move { record(&state, &svc, now, outcome).await });
+    if let Err(e) = recording.await {
+        error!("Failed to record heartbeat result: {e}");
+        return message(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error");
+    }
     message(StatusCode::OK, "ok")
 }
 
