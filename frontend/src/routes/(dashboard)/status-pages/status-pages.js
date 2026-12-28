@@ -9,6 +9,7 @@ import { statuses, StatusValue } from '$lib/data/table.js';
  * @property {string} title
  * @property {string | null} description
  * @property {boolean} published
+ * @property {string | null} domain - A host name serving the page at its root.
  * @property {number[]} service_ids - In display order.
  *
  * @typedef {{ id: number, name: string, active: boolean, last_status: number }} PageService
@@ -29,6 +30,9 @@ export function slugify(text) {
 
 /** @param {string} slug */
 export const publicPath = (slug) => `/status/${slug}`;
+
+/** The page's address on its own domain. @param {string} domain */
+export const domainUrl = (domain) => `https://${domain}/`;
 
 /**
  * A service's status on a card: its last check, or Paused.

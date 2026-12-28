@@ -84,7 +84,7 @@ The **Role** column is the minimum role needed.
 | `POST` | `/api/maintenance` | Editor | `{title, description?, starts_at, ends_at, apply_to_all?, service_ids?}`; times in RFC 3339 |
 | `PUT`, `DELETE` | `/api/maintenance/{id}` | Editor | |
 | `GET` | `/api/status-pages` | Viewer | Status pages |
-| `POST` | `/api/status-pages` | Editor | `{slug, title, description?, published?, service_ids?}`; slugs use lowercase letters, digits and dashes |
+| `POST` | `/api/status-pages` | Editor | `{slug, title, description?, published?, domain?, service_ids?}`; slugs use lowercase letters, digits and dashes; `domain` is a host name such as `status.example.com`, unique across pages |
 | `PUT`, `DELETE` | `/api/status-pages/{id}` | Editor | |
 | `GET` | `/api/status/{slug}` | Public | A published status page's data |
 | `GET`, `POST` | `/api/push/{token}` | Public | [Push heartbeat](@/docs/monitors/push.md) |

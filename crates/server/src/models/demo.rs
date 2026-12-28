@@ -185,6 +185,7 @@ pub async fn seed(pool: &SqlitePool) -> Result<(), Box<dyn std::error::Error>> {
             title: "Stamon demo".into(),
             description: Some("Sample services monitored by the Stamon demo.".into()),
             published: true,
+            domain: None,
             service_ids: service_ids[..4].to_vec(),
         },
     )

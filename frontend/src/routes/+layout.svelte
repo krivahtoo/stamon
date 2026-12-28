@@ -30,8 +30,10 @@
 
   onMount(() => {
     const path = page?.url?.pathname ?? '';
-    // Public status pages are for visitors without an account.
-    const isPublic = path === '/login/' || path === '/register/' || path.startsWith('/status/');
+    // Public status pages are for visitors without an account. On a status
+    // page domain the page is at `/`, so go by its route.
+    const isPublic =
+      path === '/login/' || path === '/register/' || page?.route?.id === '/status/[slug]';
     if (!$user && !isPublic) {
       goto('/login');
     }
