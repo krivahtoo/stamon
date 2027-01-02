@@ -1,8 +1,14 @@
-use std::ops::Deref;
+use std::{
+    ops::Deref,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+};
 
 use apalis::prelude::*;
 use apalis_sql::sqlite::SqliteStorage;
-use chrono::{DateTime, TimeDelta, Timelike, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use sqlx::sqlite::SqlitePool;
 use tracing::{debug, error, info};
 
@@ -11,18 +17,39 @@ use crate::{
     models::{log::Log, notification::Notification, service::Service, settings::Settings},
 };
 
+/// How often finished jobs are removed, in seconds.
+const VACUUM_EVERY: i64 = 60;
+/// How often old logs and alert history are pruned, in seconds.
+const PRUNE_EVERY: i64 = 60 * 60;
+
 #[derive(Clone)]
 pub struct TimerService {
     pub pool: SqlitePool,
     /// Days of logs and alert history to keep when Settings has none saved.
     pub default_retention_days: u32,
+    last_vacuum: Arc<AtomicI64>,
+    last_prune: Arc<AtomicI64>,
+}
+
+/// Claim a periodic task if `every` seconds have passed since it last ran.
+/// Only one caller wins, so overlapping ticks can't run it twice.
+fn claim(last: &AtomicI64, now: i64, every: i64) -> bool {
+    let prev = last.load(Ordering::Relaxed);
+    now - prev >= every
+        && last
+            .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
 }
 
 impl TimerService {
     pub fn new(pool: SqlitePool, default_retention_days: u32) -> Self {
+        let now = Utc::now().timestamp();
         Self {
             pool,
             default_retention_days,
+            last_vacuum: Arc::new(AtomicI64::new(now)),
+            // Prune soon after start rather than an hour in.
+            last_prune: Arc::new(AtomicI64::new(now - PRUNE_EVERY + VACUUM_EVERY)),
         }
     }
 
@@ -44,7 +71,9 @@ impl TimerService {
         Ok(())
     }
 
-    pub async fn execute(&self, job: Timer) -> Result<(), Box<dyn std::error::Error>> {
+    // apalis-cron hands every tick a `Default` job, so the Timer is always the
+    // epoch and can't be used to tell the time.
+    pub async fn execute(&self, _job: Timer) -> Result<(), Box<dyn std::error::Error>> {
         let mut storage: SqliteStorage<CheckJob> = SqliteStorage::new(self.pool.clone());
         let now = Utc::now().timestamp();
 
@@ -60,14 +89,14 @@ impl TimerService {
                 .await?;
         }
 
-        if job.second() == 0 {
+        if claim(&self.last_vacuum, now, VACUUM_EVERY) {
             let removed = storage.vacuum().await?;
             if removed > 0 {
                 debug!("Removed {removed} finished jobs");
             }
-            if job.minute() == 0 {
-                self.prune().await?;
-            }
+        }
+        if claim(&self.last_prune, now, PRUNE_EVERY) {
+            self.prune().await?;
         }
         Ok(())
     }
@@ -96,7 +125,7 @@ pub async fn run_timer_cron_service(
     worker: Worker<Context>,
     id: TaskId,
 ) -> bool {
-    let timer = job.to_rfc3339();
+    let timer = Utc::now().to_rfc3339();
     let wid = worker.id();
     match svc.execute(job).await {
         Ok(_) => true,
@@ -109,5 +138,21 @@ pub async fn run_timer_cron_service(
             );
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claim_runs_once_per_period() {
+        let last = AtomicI64::new(1_000);
+        assert!(!claim(&last, 1_059, 60), "too soon");
+        assert!(claim(&last, 1_060, 60));
+        assert!(!claim(&last, 1_060, 60), "a second tick in the same second");
+        assert!(!claim(&last, 1_119, 60));
+        assert!(claim(&last, 1_200, 60), "late ticks still run it");
+        assert_eq!(last.load(Ordering::Relaxed), 1_200);
     }
 }
